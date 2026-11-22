@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { parseFileReference, tokensContentHash } from '@openpaper/core';
+import { OpError, parseFileReference, tokensContentHash } from '@openpaper/core';
 import type { LiveDocument } from '../hub.ts';
 import type { McpRuntime, McpSession } from '../mcp/http.ts';
 import { harnessLabel } from '../presence.ts';
@@ -220,7 +220,8 @@ export class ToolRuntime implements McpRuntime {
         }),
       ]);
     } catch (error) {
-      if (error instanceof ToolError) result = { error: error.message };
+      // An edit that can't be made (OpError) is the agent's to fix, like a bad tool call.
+      if (error instanceof ToolError || error instanceof OpError) result = { error: error.message };
       else {
         console.error(`[openpaper] tool ${name} failed`, error);
         result = { error: error instanceof Error ? error.message : String(error) };

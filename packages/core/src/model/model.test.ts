@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyPatch, createDocument, formatNodeId, formatPageId, parseFileReference, Transaction } from '../index.ts';
-import { createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles, setTextRuns, setTextValue } from './ops.ts';
+import { createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles } from './ops.ts';
+import { setText } from '../editing/layers.ts';
 import { normalizeRuns } from './text-runs.ts';
 import { artboardOf, isArtboard, pageIdOfNode, subtreeOf } from './tree.ts';
 
@@ -132,8 +133,8 @@ describe('ops', () => {
     expect(tx.getNode(a.id)?.styles).toEqual({ width: '120px', opacity: '0.5', padding: '8px' });
     patchStyles(tx, a.id, { padding: '' });
     expect(tx.getNode(a.id)?.styles.padding).toBeUndefined();
-    expect(() => setTextValue(tx, a.id, 'x')).toThrow(/not a Text node/);
-    setTextValue(tx, t.id, 'changed');
+    expect(() => setText(tx, a.id, { text: 'x' })).toThrow(/not a Text node/);
+    setText(tx, t.id, { text: 'changed' });
     expect(tx.getNode(t.id)?.textValue).toBe('changed');
   });
 });
@@ -174,7 +175,7 @@ describe('text runs', () => {
     const { doc: d1 } = tx.commit();
 
     const tx2 = new Transaction(d1);
-    setTextRuns(tx2, t.id, [{ text: 'Hello ' }, { text: 'World', styles: { fontWeight: '700' } }]);
+    setText(tx2, t.id, { runs: [{ text: 'Hello ' }, { text: 'World', styles: { fontWeight: '700' } }] });
     const copy = duplicateSubtree(tx2, t.id).rootId;
     const { doc: d2, inverse } = tx2.commit();
     expect(d2.nodes[t.id]?.textValue).toBe('Hello World');
@@ -186,7 +187,7 @@ describe('text runs', () => {
     expect(undone.nodes[t.id]?.textRuns).toBeUndefined();
 
     const tx3 = new Transaction(d2);
-    setTextValue(tx3, t.id, 'plain again');
+    setText(tx3, t.id, { text: 'plain again' });
     expect(tx3.getNode(t.id)?.textRuns).toBeUndefined();
     // Drafts are deep copies: the committed record keeps its runs.
     expect(d2.nodes[t.id]?.textRuns).toHaveLength(2);

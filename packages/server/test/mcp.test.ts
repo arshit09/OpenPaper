@@ -264,6 +264,16 @@ describe('OpenPaper MCP server', () => {
     expect(png.readUInt32BE(16)).toBe(200);
   });
 
+  it('replaces an artboard where it is on the canvas', async () => {
+    const board = body(await call('create_artboard', { fileId, name: 'Mobile', styles: { width: '390px', height: '844px' } }));
+    // Somewhere no free-spot search would pick.
+    await call('update_styles', { fileId, updates: [{ nodeIds: [board.id], styles: { left: '5000px', top: '3000px' } }] });
+    board.worldX = 5000;
+    board.worldY = 3000;
+    const written = body(await call('write_html', { fileId, targetNodeId: board.id, mode: 'replace', html: '<div layer-name="Mobile v2" style="width:390px;height:700px"></div>' }));
+    expect(written.createdNodes[0]).toMatchObject({ name: 'Mobile v2', worldX: board.worldX, worldY: board.worldY });
+  });
+
   it('finishes working', async () => {
     const r = body(await call('finish_working_on_nodes', { fileId }));
     expect(r).toBe('OK');

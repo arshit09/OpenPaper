@@ -136,3 +136,42 @@ export function findFreeSpot(obstacles: Box[], w: number, h: number, opts: Place
   }
   return round({ x: (vp.minX + vp.maxX - w) / 2, y: (vp.minY + vp.maxY - h) / 2 });
 }
+
+/** Size assumed for a layer that has neither measurements nor a width/height style. */
+export const FALLBACK_SIZE = { width: 400, height: 300 } as const;
+
+/** A layer's box on the page: measured when possible, else from its styles. */
+export function boxOf(node: NodeRecord, layout: LayoutMap | null | undefined): { x: number; y: number; width: number; height: number } {
+  const m = layout?.[node.id];
+  return {
+    x: m?.worldX ?? pxValue(node.styles.left) ?? 0,
+    y: m?.worldY ?? pxValue(node.styles.top) ?? 0,
+    width: m?.width ?? pxValue(node.styles.width) ?? FALLBACK_SIZE.width,
+    height: m?.height ?? pxValue(node.styles.height) ?? FALLBACK_SIZE.height,
+  };
+}
+
+export interface Placer {
+  /** A free spot on the page for a `w`×`h` box (next to `anchor` when given); later spots avoid it. */
+  spot(w: number, h: number, anchor?: Box): { x: number; y: number };
+  /** A layer this placer has put down: its own box is tracked here, so it isn't an obstacle twice. */
+  placed(id: string): void;
+}
+
+/** Places new top-level layers on a page, one after another, so they never land on each other. */
+export function placer(reader: DocReader, rootId: string, opts: { layout?: LayoutMap | null; viewport?: Box | null } = {}): Placer {
+  const boxes: Box[] = [];
+  const own = new Set<string>();
+  return {
+    spot(w, h, anchor) {
+      const root = reader.getNode(rootId);
+      const obstacles = [...(root ? topLevelBoxes(reader, root, opts.layout ?? null, own) : []), ...boxes];
+      const spot = findFreeSpot(obstacles, w, h, { viewport: opts.viewport ?? null, anchor: anchor ?? null });
+      boxes.push(boxAt(spot.x, spot.y, w, h));
+      return spot;
+    },
+    placed(id) {
+      own.add(id);
+    },
+  };
+}

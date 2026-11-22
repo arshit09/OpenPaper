@@ -1,12 +1,10 @@
 import type { NewNode } from '../model/ops.ts';
-import type { PageListItem, TextRun, TokenRecord } from '../model/types.ts';
-
-/** Style patch: `null` / `""` removes a property; numbers get `px` where CSS expects lengths. */
-export type StyleInput = Record<string, string | number | null>;
+import type { TextRun, TokenType } from '../model/types.ts';
+import type { StyleInput } from '../editing/styles.ts';
 
 /**
- * Mutations the editor UI sends to the server. MCP tools use the same underlying
- * operations, so user edits and agent edits behave identically.
+ * Edits the editor UI sends to the server. Each runs one of the core edits that MCP tools use too, so a change
+ * made on the canvas and the same change made by an agent end in the same records.
  */
 export type EditorCommand =
   | { type: 'createNodes'; parentId: string; index?: number; nodes: NewNode[] }
@@ -29,10 +27,11 @@ export type EditorCommand =
   | { type: 'setShaderProps'; nodeIds: string[]; preset?: string; patch?: Record<string, unknown> }
   /** Remember the animation time a shader is showing (not undoable). */
   | { type: 'setShaderFrame'; frames: Record<string, number> }
-  /** runs: rich text (text runs with inline styles); without them the node becomes plain text. */
+  /** runs: rich text (text runs with inline styles); without them the node becomes plain `text`. */
   | { type: 'setText'; nodeId: string; text: string; runs?: TextRun[] }
   | { type: 'rename'; nodeId: string; name: string }
   | { type: 'delete'; nodeIds: string[] }
+  /** styles: applied to the layer once it has moved (its spot in the new parent, say). */
   | { type: 'move'; moves: Array<{ nodeId: string; parentId: string; index?: number; styles?: StyleInput }> }
   /** place: per source id, where its copy goes (child index, styles such as a drop position) instead of the default spot. */
   | {
@@ -49,23 +48,29 @@ export type EditorCommand =
   | { type: 'ungroup'; nodeIds: string[] }
   | { type: 'createPage'; name?: string }
   | { type: 'updatePage'; pageId: string; name?: string; icon?: string | null; canvasColor?: string | null }
+  /** A page with everything on it, or a divider. */
   | { type: 'deletePage'; pageId: string }
   | { type: 'duplicatePage'; pageId: string }
-  | { type: 'arrangePages'; order: PageListItem[] }
   | { type: 'addDivider'; afterId?: string }
-  | { type: 'setTokens'; tokens: TokenRecord[] }
+  | { type: 'createToken'; token: { type: TokenType; name: string; value: string } }
+  /** `name`: the token's CSS variable name (`--brand`). */
+  | { type: 'updateToken'; name: string; value?: string; newName?: string }
+  | { type: 'deleteToken'; name: string }
   | { type: 'renameFile'; name: string }
   | { type: 'createComment'; pageId: string; nodeId: string | null; position: { x: number; y: number }; text: string }
   | { type: 'replyComment'; threadId: string; text: string }
-  | { type: 'setCommentStatus'; threadId: string; status: 'open' | 'resolved' }
-  | { type: 'deleteComment'; threadId: string };
+  | { type: 'setCommentStatus'; threadId: string; status: 'open' | 'resolved' };
 
-export type CommandType = EditorCommand['type'];
-
-export interface CommandResult {
-  ids?: string[];
-  idMap?: Record<string, string>;
-  pageId?: string;
-  threadId?: string;
-  warnings?: string[];
+/** What each command answers (commands not listed answer `{}`). */
+export interface CommandResults {
+  createNodes: { ids: string[] };
+  insertHtml: { ids: string[] };
+  duplicate: { ids: string[] };
+  group: { ids: string[] };
+  ungroup: { ids: string[] };
+  createPage: { pageId: string };
+  duplicatePage: { pageId: string };
+  createComment: { threadId: string };
 }
+
+export type CommandResult<C extends EditorCommand = EditorCommand> = C['type'] extends keyof CommandResults ? CommandResults[C['type']] : Record<string, never>;

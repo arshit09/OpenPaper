@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  cleanResourceName,
   cloneDocument,
   createDocument,
   loadDocument,
@@ -138,7 +139,7 @@ export class FileStore {
     const entry: ResourceEntry = {
       id: ulid(),
       type: 'folder',
-      name: name.trim().slice(0, 500) || 'Untitled folder',
+      name: cleanResourceName(name) || 'Untitled folder',
       parentId,
       createdAt: now,
       updatedAt: now,

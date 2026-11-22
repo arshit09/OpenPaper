@@ -124,7 +124,9 @@ describe('group options', () => {
     const frame = live.doc.nodes[r.ids[0]!]!;
     expect(frame.label).toBe('Frame');
     expect(frame.children).toEqual([b, a]);
-    expect(frame.styles).toMatchObject({ display: 'flex', flexDirection: 'row', gap: '12px' });
+    // A row is flex's own direction, so it is not stored.
+    expect(frame.styles).toMatchObject({ display: 'flex', gap: '12px' });
+    expect(frame.styles.flexDirection ?? 'row').toBe('row');
   });
 });
 
@@ -149,5 +151,47 @@ describe('insertHtml placement', () => {
     expect(live.doc.nodes[box]).toBeUndefined();
     expect(live.doc.nodes[boardId]).toBeUndefined();
     expect(live.doc.nodes[r.ids[1]!]!.styles).toMatchObject({ left: '0px', top: '0px' });
+  });
+});
+
+describe('edits made from the canvas follow the same rules as agents', () => {
+  it('lets a shorthand replace the longhands it covers', async () => {
+    const { live, find, run } = setup();
+    const box = find('box');
+    await run({ type: 'updateStyles', updates: [{ nodeIds: [box], styles: { paddingTop: '4px', paddingLeft: '2px' } }] });
+    await run({ type: 'updateStyles', updates: [{ nodeIds: [box], styles: { padding: '8px' } }] });
+    const styles = live.doc.nodes[box]!.styles;
+    expect(styles.padding).toBe('8px');
+    expect(styles.paddingTop).toBeUndefined();
+    expect(styles.paddingLeft).toBeUndefined();
+  });
+
+  it('checks token values, and inlines a deleted token where layers used it', async () => {
+    const { live, find, run } = setup();
+    await expect(run({ type: 'createToken', token: { type: 'color', name: 'bad', value: 'red;} body{display:none' } })).rejects.toThrow(/Invalid value/);
+    await run({ type: 'createToken', token: { type: 'color', name: '--brand', value: '#ff0000' } });
+    await expect(run({ type: 'createToken', token: { type: 'color', name: 'brand', value: '#00ff00' } })).rejects.toThrow(/already exists/);
+    const box = find('box');
+    await run({ type: 'updateStyles', updates: [{ nodeIds: [box], styles: { backgroundColor: 'var(--brand)' } }] });
+    await run({ type: 'deleteToken', name: '--brand' });
+    expect(live.doc.tokens).toEqual([]);
+    expect(live.doc.nodes[box]!.styles.backgroundColor).toBe('#ff0000');
+  });
+
+  it('names a new page so it never repeats another page', async () => {
+    const { live, run } = setup();
+    const first = live.doc.pageList[0]!.id;
+    await run({ type: 'updatePage', pageId: first, name: 'Page 2' });
+    const { pageId } = await run<{ pageId: string }>({ type: 'createPage' });
+    expect(live.doc.pages[pageId]!.name).toBe('Page 3');
+  });
+});
+
+describe('replacing a layer with pasted HTML', () => {
+  it('keeps an artboard where it was on the canvas', async () => {
+    const { live, find, run } = setup();
+    const flow = find('Flow board');
+    const r = await run<{ ids: string[] }>({ type: 'insertHtml', parentId: flow, html: '<div style="width:200px;height:100px"></div>', replaceIds: [flow] });
+    expect(live.doc.nodes[r.ids[0]!]!.styles).toMatchObject({ left: '1000px', top: '0px' });
   });
 });

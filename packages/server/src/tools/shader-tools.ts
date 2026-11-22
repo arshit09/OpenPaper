@@ -1,13 +1,13 @@
 import {
-  applyShaderPropsPatch,
-  displayName,
-  SHADERS,
+  OpError,
   shaderDef,
-  shaderPresetProps,
-  shaderPresets,
   type ShaderDef,
   type ShaderParam,
+  shaderPresetProps,
+  shaderPresets,
   type ShaderProps,
+  SHADERS,
+  updateShader as updateShaderIn,
 } from '@openpaper/core';
 import { record, ToolError, type Call, type HandlerResult } from './context.ts';
 
@@ -29,43 +29,18 @@ export async function updateShader(call: Call): Promise<HandlerResult> {
   const errors: Array<{ nodeId: string; error: string }> = [];
   call.live.transact(call.actor, 'update_shader', (tx) => {
     for (const item of items) {
-      const node = tx.getNode(item.nodeId);
-      const shader = node && shaderDef(node.component);
-      if (!node) {
-        errors.push({ nodeId: item.nodeId, error: `Node not found: ${item.nodeId}` });
-        continue;
-      }
-      if (!shader) {
-        errors.push({ nodeId: item.nodeId, error: `Node "${displayName(node)}" is a ${node.component}, not a shader layer` });
-        continue;
-      }
       try {
-        let props: ShaderProps = { ...(node.props ?? {}) };
-        let background: string | null | undefined;
-        if (item.preset !== undefined) {
-          const preset = shaderPresets(shader).find((p) => p.name.toLowerCase() === item.preset!.toLowerCase());
-          if (!preset) throw new Error(`${shader.label} has no preset "${item.preset}". Presets: ${shaderPresets(shader).map((p) => p.name).join(', ')}.`);
-          const applied = shaderPresetProps(shader, preset.name);
-          props = { ...applied.props, ...(props.image ? { image: props.image } : {}), ...(props.frame !== undefined ? { frame: props.frame } : {}) };
-          background = applied.background;
-        }
         const params = { ...(item.params ?? {}) };
         if (typeof params.image === 'string' && isRemoteOrData(params.image)) {
           const r = resolved.get(params.image);
-          if (!r) throw new Error(`Could not load the image: ${params.image.slice(0, 120)}`);
+          if (!r) throw new OpError(`Could not load the image: ${params.image.slice(0, 120)}`);
           params.image = r.url;
         }
-        props = applyShaderPropsPatch(shader, props, params);
-        tx.updateNode(node.id, (n) => {
-          n.props = props;
-          if (background !== undefined) {
-            if (background) n.styles.backgroundColor = background;
-            else delete n.styles.backgroundColor;
-          }
-        });
-        updates.push({ nodeId: node.id, type: shader.name, props });
+        const props = updateShaderIn(tx, item.nodeId, { preset: item.preset, params });
+        updates.push({ nodeId: item.nodeId, type: tx.getNode(item.nodeId)!.component, props });
       } catch (error) {
-        errors.push({ nodeId: node.id, error: error instanceof Error ? error.message : String(error) });
+        if (!(error instanceof OpError)) throw error;
+        errors.push({ nodeId: item.nodeId, error: error.message });
       }
     }
   });

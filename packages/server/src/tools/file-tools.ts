@@ -1,11 +1,13 @@
 import {
+  arrangePages as arrangePagesIn,
   basicInfo,
+  cleanResourceName,
+  createPage as createPageIn,
   describePageList,
-  newPageRecord,
-  pageRootNode,
+  OpError,
   parseFileReference,
   readerOf,
-  type PageListItem,
+  updatePage,
 } from '@openpaper/core';
 import { activePageId, editorUrl, layoutFor, resolvePageId, ToolError, type Call, type HandlerResult } from './context.ts';
 import { GUIDE_TOPICS, PAGE_ICONS } from './definitions.ts';
@@ -17,10 +19,6 @@ const NOUNS = ['harbor', 'meadow', 'canyon', 'lantern', 'orchard', 'comet', 'gar
 function randomName(): string {
   const pick = (list: string[]) => list[Math.floor(Math.random() * list.length)]!;
   return `${pick(ADJECTIVES)} ${pick(NOUNS)}`;
-}
-
-function normalizeName(name: string | undefined): string {
-  return (name ?? '').trim().slice(0, 500);
 }
 
 function ms(iso: string): number {
@@ -90,7 +88,7 @@ export async function listResources(call: Call): Promise<HandlerResult> {
 }
 
 export async function createFile(call: Call): Promise<HandlerResult> {
-  const name = normalizeName(call.args.name) || randomName();
+  const name = cleanResourceName(call.args.name) || randomName();
   let cloneFrom;
   if (call.args.cloneFileId) {
     const ref = parseFileReference(call.args.cloneFileId);
@@ -109,16 +107,9 @@ export async function renameResource(call: Call): Promise<HandlerResult> {
   const id = String(call.args.resourceId);
   const entry = call.env.store.get(id);
   if (!entry) throw new ToolError(`Resource not found: ${id}`);
-  const name = normalizeName(call.args.name);
-  if (!name || name === entry.name) return { data: { resourceId: id, name: entry.name, type: entry.type } };
+  let name: string;
   try {
-    if (entry.type === 'file') {
-      const live = await call.env.hub.get(id);
-      live.transact(call.actor, 'rename file', (tx) => tx.setName(name));
-      await live.flush();
-    } else {
-      await call.env.store.renameFolder(id, name);
-    }
+    name = await call.env.hub.rename(call.actor, id, String(call.args.name ?? ''));
   } catch {
     throw new ToolError(`Couldn't rename "${entry.name}". Please try again.`);
   }
@@ -149,24 +140,10 @@ function liveOf(call: Call) {
 export async function createPage(call: Call): Promise<HandlerResult> {
   const live = liveOf(call);
   const after = activePageId(call);
-  const result = live.transact(call.actor, 'create_page', (tx) => {
-    const pageId = tx.nextPageId();
-    const list = tx.getPageList();
-    const names = new Set(list.filter((p) => p.type === 'page').map((p) => tx.getPage(p.id)?.name));
-    let n = list.filter((p) => p.type === 'page').length + 1;
-    while (names.has(`Page ${n}`)) n++;
-    const name = call.args.name ? String(call.args.name) : `Page ${n}`;
-    const icon = (call.args.icon as string | undefined) ?? null;
-    const page = newPageRecord(pageId, name, icon);
-    tx.putPage(page);
-    tx.putNode(pageRootNode(pageId));
-    const idx = list.findIndex((p) => p.id === after);
-    const next = [...list];
-    next.splice(idx >= 0 ? idx + 1 : next.length, 0, { type: 'page', id: pageId });
-    tx.setPageList(next);
-    return { pageId, name, icon };
-  });
-  return { data: result };
+  const page = live.transact(call.actor, 'create_page', (tx) =>
+    createPageIn(tx, { name: call.args.name ? String(call.args.name) : undefined, icon: (call.args.icon as string | undefined) ?? null, afterId: after })
+  );
+  return { data: { pageId: page.id, name: page.name, icon: page.icon } };
 }
 
 export async function updatePages(call: Call): Promise<HandlerResult> {
@@ -177,25 +154,17 @@ export async function updatePages(call: Call): Promise<HandlerResult> {
   const errors: Array<{ pageId: string; error: string }> = [];
   live.transact(call.actor, 'update_pages', (tx) => {
     for (const u of items) {
-      const item = tx.getPageList().find((p) => p.id === u.pageId);
-      if (item?.type === 'divider') {
-        errors.push({ pageId: u.pageId, error: `${u.pageId} is a divider, which has no name or icon` });
-        continue;
-      }
-      const page = tx.getPage(u.pageId);
-      if (!page) {
-        errors.push({ pageId: u.pageId, error: `Page not found: ${u.pageId}` });
-        continue;
-      }
       if (u.name === undefined && u.icon === undefined) {
         errors.push({ pageId: u.pageId, error: 'Nothing to update: pass name, icon, or both' });
         continue;
       }
-      const next = { ...page };
-      if (u.name !== undefined) next.name = u.name;
-      if (u.icon !== undefined) next.icon = u.icon;
-      tx.putPage(next);
-      updates.push({ pageId: next.id, name: next.name, icon: next.icon && (PAGE_ICONS as readonly string[]).includes(next.icon) ? next.icon : null });
+      try {
+        const next = updatePage(tx, u.pageId, { name: u.name, icon: u.icon });
+        updates.push({ pageId: next.id, name: next.name, icon: next.icon && (PAGE_ICONS as readonly string[]).includes(next.icon) ? next.icon : null });
+      } catch (error) {
+        if (!(error instanceof OpError)) throw error;
+        errors.push({ pageId: u.pageId, error: error.message });
+      }
     }
   });
   return { data: { updates, ...(errors.length ? { errors } : {}) } };
@@ -204,38 +173,12 @@ export async function updatePages(call: Call): Promise<HandlerResult> {
 export async function arrangePages(call: Call): Promise<HandlerResult> {
   const live = liveOf(call);
   const order = call.args.order as Array<string | { type: 'divider' }>;
-  const remove = (call.args.removeDividerIds as string[] | undefined) ?? [];
-  const current = live.doc.pageList;
-  const byId = new Map(current.map((p) => [p.id, p]));
-  const problems: string[] = [];
-  const seen = new Set<string>();
-  for (const item of order) {
-    if (typeof item !== 'string') continue;
-    if (seen.has(item)) problems.push(`${item} is listed more than once in order`);
-    else if (!byId.has(item)) problems.push(`${item} is not in the page list`);
-    seen.add(item);
+  try {
+    live.transact(call.actor, 'arrange_pages', (tx) => arrangePagesIn(tx, order, (call.args.removeDividerIds as string[] | undefined) ?? []));
+  } catch (error) {
+    if (error instanceof OpError) throw new ToolError(`${error.message}\nCall get_basic_info for the current page list.`);
+    throw error;
   }
-  for (const id of remove) {
-    const item = byId.get(id);
-    if (!item) problems.push(`${id} in removeDividerIds is not in the page list`);
-    else if (item.type === 'page') problems.push(`${id} in removeDividerIds is a page; only dividers can be removed`);
-    if (seen.has(id)) problems.push(`${id} is listed both in order and in removeDividerIds`);
-  }
-  for (const item of current) {
-    if (seen.has(item.id) || remove.includes(item.id)) continue;
-    if (item.type === 'divider') problems.push(`Divider ${item.id} is missing from order; list it or add it to removeDividerIds`);
-    else problems.push(`Page ${item.id} ("${live.doc.pages[item.id]?.name ?? ''}") is missing from order`);
-  }
-  if (problems.length) {
-    throw new ToolError(`Nothing was changed:\n${problems.map((p) => `- ${p}`).join('\n')}\nCall get_basic_info for the current page list.`);
-  }
-  live.transact(call.actor, 'arrange_pages', (tx) => {
-    const next: PageListItem[] = [];
-    for (const item of order) {
-      if (typeof item === 'string') next.push(byId.get(item)!);
-      else next.push({ type: 'divider', id: tx.nextPageId() });
-    }
-    tx.setPageList(next);
-  });
   return { data: { pages: describePageList(readerOf(live.doc), activePageId(call)) } };
 }
+

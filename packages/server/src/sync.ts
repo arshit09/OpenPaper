@@ -191,7 +191,11 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
       case 'file.command': {
         const live = await env.hub.get(String(params.fileId));
         try {
-          return await executeCommand(live, userActor(conn), params.command as EditorCommand, { assets: env.assets, userName });
+          return await executeCommand(live, userActor(conn), params.command as EditorCommand, {
+            assets: env.assets,
+            userName,
+            viewportFor: (fileId, pageId) => env.views.viewportFor(fileId, pageId),
+          });
         } catch (error) {
           if (error instanceof OpError) throw new Error(error.message);
           throw error;
@@ -224,15 +228,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         return null;
       }
       case 'resource.rename': {
-        const entry = env.store.get(String(params.resourceId));
-        if (!entry) throw new Error('Not found');
-        const name = String(params.name ?? '').trim().slice(0, 500);
-        if (!name) return null;
-        if (entry.type === 'file') {
-          const live = await env.hub.get(entry.id);
-          live.transact(userActor(conn), 'Rename file', (tx) => tx.setName(name));
-          await live.flush();
-        } else await env.store.renameFolder(entry.id, name);
+        await env.hub.rename(userActor(conn), String(params.resourceId), String(params.name ?? ''));
         env.resourcesChanged();
         return null;
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { importHtml, collectImageUrls, type ImportedNode } from './import.ts';
-import { createDocument, createSubtree, generateJsx, identityUrls, insertImported, nodesToHtml, readerOf, renderNodeHtml, setTextRuns, Transaction } from '../index.ts';
+import { createDocument, createSubtree, generateJsx, identityUrls, insertImported, nodesToHtml, readerOf, renderNodeHtml, setText, Transaction } from '../index.ts';
 
 const brief = (n: ImportedNode): unknown => ({
   c: n.component,
@@ -198,7 +198,7 @@ describe('rich text runs', () => {
     const tx = new Transaction(doc);
     const plain = createSubtree(tx, rootId, { component: 'Text', textValue: 'one\ntwo', styles: { fontSize: '16px' } });
     const rich = createSubtree(tx, rootId, { component: 'Text', textValue: 'x', styles: { fontSize: '16px' } });
-    setTextRuns(tx, rich.id, [{ text: 'bold', styles: { fontWeight: '700' } }, { text: ' line\nnext' }]);
+    setText(tx, rich.id, { runs: [{ text: 'bold', styles: { fontWeight: '700' } }, { text: ' line\nnext' }] });
     const reader = readerOf(tx.commit().doc);
     expect(importHtml(nodesToHtml(reader, [plain.id])).roots[0]!.textValue).toBe('one\ntwo');
     const again = importHtml(nodesToHtml(reader, [rich.id])).roots[0]!;

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
-import { orderedTokens, resolveTokenValue, tokenCssName, TOKEN_TYPES, type TokenRecord, type TokenType } from '@openpaper/core';
-import { toast, useEditor } from '../../state/store.ts';
+import { orderedTokens, resolveTokenValue, tokenCssName, TOKEN_TYPES, type TokenType } from '@openpaper/core';
+import { useEditor } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { Select } from '../../ui/Select.tsx';
 
@@ -33,17 +33,11 @@ const PREFIX: Record<TokenType, string> = {
   radius: 'radius-',
 };
 
-function nextId(tokens: TokenRecord[]): string {
-  const max = tokens.reduce((m, t) => Math.max(m, Number.parseInt(/^t:([0-9a-z]+)-/.exec(t.id)?.[1] ?? '0', 36) || 0), 0);
-  return `t:${(max + 1).toString(36)}-0`;
-}
-
 export function TokensPanel() {
   const tokens = useEditor((s) => s.doc?.tokens ?? []);
   const [adding, setAdding] = useState<TokenType | null>(null);
   const [draft, setDraft] = useState({ name: '', value: '' });
   const ordered = orderedTokens(tokens);
-  const save = (next: TokenRecord[]) => void command({ type: 'setTokens', tokens: next });
   const startAdding = (type: TokenType) => {
     setAdding(type);
     setDraft({ name: PREFIX[type], value: '' });
@@ -85,11 +79,11 @@ export function TokensPanel() {
                   key={`${t.id}:${t.value}`}
                   onBlur={(e) => {
                     const value = e.currentTarget.value.trim();
-                    if (value && value !== t.value) save(tokens.map((x) => (x.id === t.id ? { ...x, value } : x)));
+                    if (value && value !== t.value) void command({ type: 'updateToken', name: tokenCssName(t), value }).catch(() => {});
                   }}
                   onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                 />
-                <button className="op-icon-btn small" title="Delete token" onClick={() => save(tokens.filter((x) => x.id !== t.id))}>
+                <button className="op-icon-btn small" title="Delete token" onClick={() => void command({ type: 'deleteToken', name: tokenCssName(t) }).catch(() => {})}>
                   <Trash2 size={12} />
                 </button>
               </div>
@@ -105,14 +99,12 @@ export function TokensPanel() {
                 }}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const name = draft.name.replace(/^--/, '').trim();
-                  if (!name || !draft.value.trim()) return;
-                  if (tokens.some((t) => tokenCssName(t) === tokenCssName({ name }))) {
-                    toast(`--${name} already exists — edit its value instead`);
-                    return;
-                  }
-                  save([...tokens, { id: nextId(tokens), type, name, value: draft.value.trim() }]);
-                  setAdding(null);
+                  if (!draft.name.replace(/^--/, '').trim() || !draft.value.trim()) return;
+                  // The server checks the value and the name (and says why it refuses).
+                  command({ type: 'createToken', token: { type, name: draft.name, value: draft.value.trim() } }).then(
+                    () => setAdding(null),
+                    () => {}
+                  );
                 }}
               >
                 <input className="op-input" autoFocus placeholder="name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />

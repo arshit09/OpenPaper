@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { History, OpError, Transaction, type Patch, type PaperDocument } from '@openpaper/core';
+import { cleanResourceName, History, OpError, renameFile, Transaction, type Patch, type PaperDocument } from '@openpaper/core';
 import type { FileStore } from './storage.ts';
 
 export interface ActorRef {
@@ -219,6 +219,19 @@ export class DocumentHub extends EventEmitter<{ commit: [CommitEvent] }> {
       out.push(fileId);
     }
     return out;
+  }
+
+  /** Rename a file (an undoable change by `actor`) or a folder. An empty name keeps the current one. Returns the name now. */
+  async rename(actor: ActorRef, id: string, name: string): Promise<string> {
+    const entry = this.store.get(id);
+    if (!entry) throw new OpError(`Resource not found: ${id}`);
+    const clean = cleanResourceName(name);
+    if (!clean || clean === entry.name) return entry.name;
+    if (entry.type === 'folder') return (await this.store.renameFolder(id, clean)).name;
+    const live = await this.get(id);
+    const renamed = live.transact(actor, 'Rename file', (tx) => renameFile(tx, clean));
+    await live.flush();
+    return renamed;
   }
 
   /** Close a file that is about to be deleted: it saves what it has and refuses later changes. */

@@ -1,5 +1,5 @@
-import { FREEFORM_DISPLAY, isFreeform } from '../model/layout.ts';
-import { normalizeStyleValue, type StyleMap } from '../styles/css.ts';
+import { isFreeform } from '../model/layout.ts';
+import { pxValue, type StyleMap } from '../styles/css.ts';
 import { renameImportedAnimations, type ImportedNode } from '../html/import.ts';
 import { mergeKeyframes } from '../animation/keyframes.ts';
 import { deleteSubtree, duplicateSubtree, OpError, patchStyles } from '../model/ops.ts';
@@ -122,12 +122,12 @@ export function insertImported(
 
   let parent: NodeRecord;
   let insertIndex: number;
-  let replacedPosition: { left?: string; top?: string } | null = null;
+  let replaced: NodeRecord | null = null;
   if (mode === 'replace') {
     if (target.component === 'PageRoot') throw new OpError('Cannot replace a page root node');
     parent = tx.getNode(target.parentId!)!;
     insertIndex = parent.children.indexOf(targetId);
-    replacedPosition = { left: target.styles.left, top: target.styles.top };
+    replaced = target;
     deleteSubtree(tx, targetId);
     parent = tx.getNode(parent.id)!;
   } else {
@@ -143,19 +143,23 @@ export function insertImported(
       for (const k of CANVAS_STRIP) delete n.styles[k];
       if (n.styles.width === '100%') n.styles.width = 'fit-content';
       if (n.styles.height === '100%') n.styles.height = 'fit-content';
-      const spot = opts.placeTopLevel?.(n.styles);
+      // A replacement takes the replaced layer's spot on the canvas.
+      const spot = replaced ? { x: pxValue(replaced.styles.left) ?? 0, y: pxValue(replaced.styles.top) ?? 0 } : opts.placeTopLevel?.(n.styles);
       if (spot) {
         n.styles.left = `${spot.x}px`;
         n.styles.top = `${spot.y}px`;
       }
     } else if (freeform) {
-      if (mode === 'replace' && replacedPosition) {
+      if (replaced) {
         delete n.styles.position;
-        if (replacedPosition.left) n.styles.left = replacedPosition.left;
-        if (replacedPosition.top) n.styles.top = replacedPosition.top;
+        if (replaced.styles.left) n.styles.left = replaced.styles.left;
+        if (replaced.styles.top) n.styles.top = replaced.styles.top;
       } else if (n.styles.position === 'absolute') {
         delete n.styles.position; // freeform children are positioned by left/top
       }
+    } else if (replaced?.styles.position === 'absolute') {
+      // An absolutely positioned layer in a flow frame: its replacement keeps that spot.
+      Object.assign(n.styles, { position: 'absolute', left: replaced.styles.left ?? '0px', top: replaced.styles.top ?? '0px' });
     }
   }
 
@@ -192,14 +196,3 @@ export function insertImported(
   }
   return out;
 }
-
-/** Apply a style patch with update_styles semantics ("" removes). Returns removed/ignored keys from the stripper. */
-export function applyStylePatch(tx: Transaction, nodeId: string, styles: Record<string, string | number>): NodeRecord {
-  const patch: Record<string, string | null> = {};
-  for (const [k, v] of Object.entries(styles)) {
-    const value = normalizeStyleValue(k, v);
-    patch[k] = value;
-  }
-  return patchStyles(tx, nodeId, patch);
-}
-

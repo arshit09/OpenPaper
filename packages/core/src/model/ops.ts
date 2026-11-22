@@ -4,8 +4,8 @@ import type { Transaction } from './transaction.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { applyShaderPropsPatch } from '../shaders/props.ts';
 import type { ShaderProps } from '../shaders/registry.ts';
-import { applyTextRuns, cloneRuns } from './text-runs.ts';
-import type { ComponentType, NodeRecord, TextRun } from './types.ts';
+import { cloneRuns } from './text-runs.ts';
+import type { ComponentType, NodeRecord } from './types.ts';
 
 /** Thrown for user-facing validation failures (become MCP error results). */
 export class OpError extends Error {
@@ -222,42 +222,4 @@ export function patchStyles(tx: Transaction, id: string, styles: Record<string, 
   });
   if (!node) throw new OpError(`Node not found: "${id}"`);
   return node;
-}
-
-export function setTextValue(tx: Transaction, id: string, text: string): NodeRecord {
-  const node = tx.getNode(id);
-  if (!node) throw new OpError(`Node not found: "${id}"`);
-  if (node.component !== 'Text') {
-    throw new OpError(`Node "${id}" is a ${node.component}, not a Text node.`);
-  }
-  return tx.updateNode(id, (n) => {
-    n.textValue = text;
-    delete n.textRuns;
-  })!;
-}
-
-/** Set a Text node's text as styled runs; a single style left over moves onto the node. */
-export function setTextRuns(tx: Transaction, id: string, runs: ReadonlyArray<Pick<TextRun, 'text'> & { styles?: Record<string, unknown> }>): NodeRecord {
-  const node = tx.getNode(id);
-  if (!node) throw new OpError(`Node not found: "${id}"`);
-  if (node.component !== 'Text') {
-    throw new OpError(`Node "${id}" is a ${node.component}, not a Text node.`);
-  }
-  return tx.updateNode(id, (n) => applyTextRuns(n, runs))!;
-}
-
-export function renameNode(tx: Transaction, id: string, label: string, maxLength = 50): NodeRecord {
-  const node = tx.updateNode(id, (n) => {
-    n.label = label.trim().slice(0, maxLength) || n.label;
-  });
-  if (!node) throw new OpError(`Node not found: "${id}"`);
-  return node;
-}
-
-export function setNodeFlags(tx: Transaction, id: string, flags: { isVisible?: boolean; isLocked?: boolean }): void {
-  const node = tx.updateNode(id, (n) => {
-    if (flags.isVisible !== undefined) n.isVisible = flags.isVisible;
-    if (flags.isLocked !== undefined) n.isLocked = flags.isLocked;
-  });
-  if (!node) throw new OpError(`Node not found: "${id}"`);
 }

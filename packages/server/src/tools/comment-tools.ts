@@ -1,15 +1,5 @@
-import { displayName, type CommentMessage, type CommentThread, type PaperDocument } from '@openpaper/core';
+import { displayName, LOCAL_USER_ID, OpError, setCommentStatus, visibleMessages, visibleThreads, type CommentThread, type PaperDocument } from '@openpaper/core';
 import { record, ToolError, type Call, type HandlerResult } from './context.ts';
-
-export const LOCAL_USER_ID = 'local-user';
-
-function visibleMessages(t: CommentThread): CommentMessage[] {
-  return t.messages.filter((m) => !m.deletedAt);
-}
-
-function visibleThreads(d: PaperDocument): CommentThread[] {
-  return Object.values(d.comments).filter((t) => !t.deletedAt && visibleMessages(t).length > 0);
-}
 
 function displayNameOf(d: PaperDocument, userId: string): string | null {
   return d.users?.[userId]?.displayName ?? null;
@@ -191,12 +181,11 @@ export async function setCommentThreadStatus(call: Call): Promise<HandlerResult>
   const live = call.live!;
   const id = String(call.args.commentThreadId);
   const status = call.args.status as 'open' | 'resolved';
-  const t = visibleThreads(live.doc).find((x) => x.id === id);
-  if (!t) throw new ToolError(`Comment thread not found: ${id}`);
-  if (t.status !== status) {
-    live.transact(call.actor, `Mark comment ${status}`, (tx) => {
-      tx.putThread({ ...t, status, updatedAt: Date.now() });
-    });
+  try {
+    live.transact(call.actor, `Mark comment ${status}`, (tx) => setCommentStatus(tx, id, status));
+  } catch (error) {
+    if (error instanceof OpError) throw new ToolError(error.message);
+    throw error;
   }
   return { data: { commentThreadId: id, status } };
 }
