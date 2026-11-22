@@ -2,8 +2,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import { MCP_PATH } from '@openpaper/core';
-
-const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
+import { CLIENT_INFO_META_KEY } from './http.ts';
 
 interface RelayOptions {
   /** Starts the OpenPaper server if needed and returns its port. */
@@ -26,10 +25,7 @@ export async function runStdioRelay({ ensureServer }: RelayOptions): Promise<voi
   let http = connect(port);
 
   function connect(p: number, sessionId?: string): StreamableHTTPClientTransport {
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${p}${MCP_PATH}`), {
-      requestInit: { headers: { 'X-OpenPaper-From': 'CLI' } },
-      ...(sessionId ? { sessionId } : {}),
-    });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${p}${MCP_PATH}`), sessionId ? { sessionId } : {});
     transport.onmessage = (message) => {
       void stdio.send(message).catch((error) => console.error('[openpaper mcp] stdout write failed', error));
     };

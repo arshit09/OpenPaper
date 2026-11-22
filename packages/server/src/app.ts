@@ -20,6 +20,7 @@ import {
   UPLOAD_PATH,
 } from '@openpaper/core';
 import { embedDocument, EMBED_HEADERS } from './embed.ts';
+import { readBody, sendJson } from './http-io.ts';
 import type { OriginPolicy } from './security.ts';
 
 const STATIC_MIME: Record<string, string> = {
@@ -58,11 +59,6 @@ export interface AppHandlers {
   /** HTML of an Embed layer (null when there is no such layer). */
   embedHtml: (fileId: string, nodeId: string) => Promise<string | null>;
   shutdown: () => void;
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(JSON.stringify(body));
 }
 
 function sendText(res: ServerResponse, status: number, text: string) {
@@ -114,17 +110,6 @@ async function sendFile(res: ServerResponse, path: string, mime: string, cache =
   res.writeHead(200, { 'content-type': mime, 'content-length': info.size, 'cache-control': cache, 'accept-ranges': 'bytes', ...headers });
   // A file that can't be opened after all (locked, deleted, offline) ends this response, not the server.
   pipeline(createReadStream(path), res, () => {});
-}
-
-async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > limit) throw Object.assign(new Error('Body too large'), { status: 413 });
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
 }
 
 export function createApp(h: AppHandlers): Server {

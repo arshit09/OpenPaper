@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readBody, sendJson } from '../http-io.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -18,9 +19,6 @@ export interface McpClientInfo {
 export interface McpSession {
   id: string;
   clientInfo: McpClientInfo;
-  /** "stdio" when the request came through the `openpaper mcp` relay. */
-  transport: 'http' | 'stdio';
-  createdAt: number;
   lastSeen: number;
 }
 
@@ -33,7 +31,8 @@ export interface McpRuntime {
   onSessionEnded(session: McpSession): void;
 }
 
-const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
+/** Where a relay that speaks for a client (the `openpaper mcp` stdio relay) puts the client's identity on each request. */
+export const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 const SESSION_IDLE_MS = 6 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 
@@ -56,23 +55,6 @@ function clientInfoFromMessage(message: unknown): McpClientInfo | undefined {
     clientInfoFrom(meta?.[CLIENT_INFO_META_KEY]) ??
     (m.method === 'initialize' ? clientInfoFrom(m.params?.clientInfo) : undefined)
   );
-}
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    const buf = chunk as Buffer;
-    size += buf.length;
-    if (size > MAX_BODY_BYTES) throw Object.assign(new Error('Request body too large'), { status: 413 });
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(body));
 }
 
 /**
@@ -131,8 +113,6 @@ export function createMcpHttpHandler(runtime: McpRuntime) {
     const method = req.method ?? 'GET';
     const headerSession = req.headers['mcp-session-id'];
     const sessionId = Array.isArray(headerSession) ? headerSession[0] : headerSession;
-    const from = req.headers['x-openpaper-from'];
-    const transportKind: McpSession['transport'] = from === 'CLI' ? 'stdio' : 'http';
 
     if (method === 'DELETE') {
       if (sessionId) endSession(sessionId);
@@ -151,7 +131,7 @@ export function createMcpHttpHandler(runtime: McpRuntime) {
 
     let parsed: unknown;
     try {
-      parsed = JSON.parse(await readBody(req));
+      parsed = JSON.parse((await readBody(req, MAX_BODY_BYTES)).toString('utf8'));
     } catch (error) {
       const status = (error as { status?: number }).status ?? 400;
       sendJson(res, status, { jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
@@ -163,18 +143,11 @@ export function createMcpHttpHandler(runtime: McpRuntime) {
     let session = sessions.get(id);
     if (!session) {
       const info = messages.map(clientInfoFromMessage).find(Boolean);
-      session = {
-        id,
-        clientInfo: info ?? { name: 'unknown' },
-        transport: transportKind,
-        createdAt: Date.now(),
-        lastSeen: Date.now(),
-      };
+      session = { id, clientInfo: info ?? { name: 'unknown' }, lastSeen: Date.now() };
       sessions.set(id, session);
     } else {
       const info = messages.map(clientInfoFromMessage).find(Boolean);
       if (info) session.clientInfo = info;
-      session.transport = transportKind;
       session.lastSeen = Date.now();
     }
 
@@ -197,8 +170,6 @@ export function createMcpHttpHandler(runtime: McpRuntime) {
 
   return {
     handle,
-    sessions,
-    endSession,
     close() {
       clearInterval(sweep);
       for (const id of [...sessions.keys()]) endSession(id);

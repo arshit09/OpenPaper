@@ -280,8 +280,6 @@ export class AgentChat {
     this.session = {
       id: `openpaper-agent-${fileId}`,
       clientInfo: { name: 'openpaper-agent', title: 'OpenPaper Agent' },
-      transport: 'http',
-      createdAt: Date.now(),
       lastSeen: Date.now(),
     };
   }
