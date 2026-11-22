@@ -1,4 +1,4 @@
-import type { ActorInfo, AgentPresence, NodeRecord, PaperDocument, Patch } from '@openpaper/core';
+import type { ActorInfo, AgentPresence, ChangeKind, NodeRecord, PaperDocument, Patch } from '@openpaper/core';
 import { camera, getState, useEditor } from '../../state/store.ts';
 import { elementFor, getViewportElement, muteVideos, viewportRect, type Rect } from './geometry.ts';
 import { restartAnimations } from './motion.ts';
@@ -239,12 +239,13 @@ const reducedMotion = () => !!motion?.matches;
 // ---- patch hooks (called by the sync session) --------------------------------
 
 /** Inspect a patch before it is applied: old boxes, old paint, what to hide. */
-export function planLive(fileId: string, patch: Patch, actor: ActorInfo, label: string): LivePlan | null {
+export function planLive(fileId: string, patch: Patch, actor: ActorInfo, kind: ChangeKind): LivePlan | null {
   const doc = getState().doc;
   if (!doc || doc.id !== fileId || !patch.nodes) return null;
   const { upsert, remove } = patch.nodes;
   const animate =
-    actor.kind === 'agent' && !/^(Undo|Redo) /.test(label) && !suspended && !!getViewportElement() && document.visibilityState === 'visible';
+    // An undo of an agent's change (from the Agents panel) is not the agent building.
+    actor.kind === 'agent' && kind === 'edit' && !suspended && !!getViewportElement() && document.visibilityState === 'visible';
   if (!animate) {
     for (const id of remove) drop(id);
     return { agent: null, created: [], edits: [], ghosts: [], touched: upsert.map((n) => n.id) };

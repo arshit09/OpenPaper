@@ -113,7 +113,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
   };
 
   env.hub.on('commit', (e) => {
-    env.views.broadcast(e.fileId, { t: 'patch', fileId: e.fileId, version: e.version, patch: e.patch, actor: e.actor, label: e.label });
+    env.views.broadcast(e.fileId, { t: 'patch', fileId: e.fileId, version: e.version, patch: e.patch, actor: e.actor, label: e.label, kind: e.kind });
     if (e.patch.meta?.name !== undefined) env.resourcesChanged();
   });
 

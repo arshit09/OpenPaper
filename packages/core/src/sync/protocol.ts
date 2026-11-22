@@ -9,6 +9,9 @@ import type { LayoutMap, PaperDocument } from '../model/types.ts';
  */
 export const PROTOCOL_VERSION = 1;
 
+/** What a committed change is: an edit, or an undo or redo of one. */
+export type ChangeKind = 'edit' | 'undo' | 'redo';
+
 export interface ActorInfo {
   kind: 'user' | 'agent' | 'system';
   id: string;
@@ -98,7 +101,8 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'welcome'; clientId: string; serverVersion: string; protocol: number; mcpUrl: string }
   | { t: 'res'; id: number; result?: unknown; error?: string }
-  | { t: 'patch'; fileId: string; version: number; patch: Patch; actor: ActorInfo; label: string }
+  /** `kind`: an edit, or a step back or forward through history (whose actor is the one undoing). */
+  | { t: 'patch'; fileId: string; version: number; patch: Patch; actor: ActorInfo; label: string; kind: ChangeKind }
   | { t: 'presence'; fileId: string; agents: AgentPresence[] }
   | { t: 'activity'; fileId: string; entry: ActivityEntry }
   | { t: 'resources'; resources: ResourceInfo[] }

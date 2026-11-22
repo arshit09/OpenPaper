@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { cleanResourceName, History, OpError, renameFile, Transaction, type Patch, type PaperDocument } from '@openpaper/core';
+import { cleanResourceName, History, OpError, renameFile, Transaction, type ChangeKind, type Patch, type PaperDocument } from '@openpaper/core';
 import type { FileStore } from './storage.ts';
 
 export interface ActorRef {
@@ -15,6 +15,7 @@ export interface CommitEvent {
   patch: Patch;
   actor: ActorRef;
   label: string;
+  kind: ChangeKind;
 }
 
 const SAVE_DEBOUNCE_MS = 400;
@@ -59,7 +60,7 @@ export class LiveDocument {
     this.version++;
     if (opts.undoable !== false) this.history.record(actor, label, patch, inverse, doc);
     else this.history.foldIn(before, doc, patch);
-    this.emit({ fileId: doc.id, version: this.version, patch, actor, label });
+    this.emit({ fileId: doc.id, version: this.version, patch, actor, label, kind: 'edit' });
     this.scheduleSave();
     return result;
   }
@@ -71,18 +72,18 @@ export class LiveDocument {
 
   /** Undo the newest change the actor reaches; returns its label, or null when there is nothing to undo. */
   undo(actor: ActorRef): string | null {
-    return this.step(actor, 'Undo', this.closed ? null : this.history.undo(actor, this.doc));
+    return this.step(actor, 'undo', this.closed ? null : this.history.undo(actor, this.doc));
   }
 
   redo(actor: ActorRef): string | null {
-    return this.step(actor, 'Redo', this.closed ? null : this.history.redo(actor, this.doc));
+    return this.step(actor, 'redo', this.closed ? null : this.history.redo(actor, this.doc));
   }
 
-  private step(actor: ActorRef, verb: string, step: { label: string; patch: Patch; doc: PaperDocument } | null): string | null {
+  private step(actor: ActorRef, kind: 'undo' | 'redo', step: { label: string; patch: Patch; doc: PaperDocument } | null): string | null {
     if (!step) return null;
     this.doc = step.doc;
     this.version++;
-    this.emit({ fileId: this.doc.id, version: this.version, patch: step.patch, actor, label: `${verb} ${step.label}` });
+    this.emit({ fileId: this.doc.id, version: this.version, patch: step.patch, actor, label: `${kind === 'undo' ? 'Undo' : 'Redo'} ${step.label}`, kind });
     this.scheduleSave();
     return step.label;
   }

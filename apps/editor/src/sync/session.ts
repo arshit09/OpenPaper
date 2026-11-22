@@ -75,7 +75,7 @@ client.subscribe((message) => {
       }
       // Agent edits play back on the canvas: decide what to hide before the new layers render,
       // commit synchronously, then start the reveal before the browser paints.
-      const plan = planLive(message.fileId, message.patch, message.actor, message.label);
+      const plan = planLive(message.fileId, message.patch, message.actor, message.kind);
       flushSync(() => applyServerPatch(message.fileId, message.version, message.patch));
       if (plan) applyLive(plan);
       break;
