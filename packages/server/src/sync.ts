@@ -22,6 +22,8 @@ import {
   type AgentHarnessInfo,
   type AgentRunner,
   HARNESS_RUNNERS,
+  MCP_PATH,
+  WS_PATH,
 } from '@openpaper/core';
 import type { AgentService } from './agent/agent.ts';
 import type { SpeechService } from './speech/service.ts';
@@ -35,7 +37,6 @@ import type { AgentSettings, Effort, Runner } from './agent/settings.ts';
 import { executeCommand } from './commands.ts';
 import { HARNESSES, harnessStatus, installHarness, uninstallHarness } from './harness.ts';
 import type { ActorRef } from './hub.ts';
-import { MCP_PATH } from './paths.ts';
 import type { OriginPolicy } from './security.ts';
 import type { ToolEnv } from './tools/context.ts';
 import type { EditorConnection } from './views.ts';
@@ -522,7 +523,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
   return {
     handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (url.pathname !== '/ws' || !policy.sameOrigin(req)) {
+      if (url.pathname !== WS_PATH || !policy.sameOrigin(req)) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
         return;

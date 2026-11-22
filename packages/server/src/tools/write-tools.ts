@@ -1,5 +1,6 @@
 import {
   applyTextRuns,
+  type Box,
   canHaveChildren,
   cleanSvgMarkup,
   collectImageUrls,
@@ -13,30 +14,29 @@ import {
   importHtml,
   insertImported,
   isAncestorOf,
-  mergeKeyframes,
   isFreeform,
+  type KeyframesRecord,
+  mergeKeyframes,
+  type NodeRecord,
   normalizeNodeStyles,
   normalizeStyleValue,
   OpError,
+  pageIdOfNode,
   pageRootOfNode,
   positionOf,
   pxValue,
   readerOf,
   runsText,
   stripInertStyles,
-  topLevelBoxes,
-  unsupportedRunProps,
-  type Box,
-  type KeyframesRecord,
-  type NodeRecord,
   type StyleMap,
   type TextRun,
+  topLevelBoxes,
   type Transaction,
+  unsupportedRunProps,
 } from '@openpaper/core';
 import {
   doc,
   layoutFor,
-  pageIdOfNodeIn,
   record,
   resolvePageId,
   ToolError,
@@ -169,7 +169,7 @@ export async function writeHtml(call: Call): Promise<HandlerResult> {
 
   const parentId = mode === 'replace' ? target.parentId! : target.id;
   const parentIsRoot = d.nodes[parentId]?.component === 'PageRoot';
-  const pageId = pageIdOfNodeIn(d, target);
+  const pageId = pageIdOfNode(readerOf(d), target.id);
   const viewport = pageId ? call.env.views.viewportFor(d.id, pageId) : null;
 
   let warnings: string[] = [];
@@ -425,7 +425,7 @@ export async function duplicateNodes(call: Call): Promise<HandlerResult> {
       if (!canHaveChildren(p)) throw new ToolError(`Target parent "${displayName(p)}" (${p.component}) cannot have children`);
     }
   }
-  const firstPage = pageIdOfNodeIn(d, d.nodes[items[0]!.id]!);
+  const firstPage = pageIdOfNode(readerOf(d), items[0]!.id);
   const layout = await layoutFor(call, firstPage);
 
   const results = transact(call, 'duplicate_nodes', (tx) => {
@@ -489,7 +489,7 @@ type Move = { nodeId: string; before?: string; after?: string; parentId?: string
 export async function moveNodes(call: Call): Promise<HandlerResult> {
   const d0 = doc(call);
   const first = d0.nodes[(call.args.moves as Move[])[0]?.nodeId ?? ''];
-  const layout = first ? await layoutFor(call, pageIdOfNodeIn(d0, first)) : null;
+  const layout = first ? await layoutFor(call, pageIdOfNode(readerOf(d0), first.id)) : null;
   const moves: Array<{ nodeId: string; parentId: string; index: number }> = [];
   const errors: Array<{ nodeId: string; error: string }> = [];
   const affected: string[] = [];

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Browser, Page } from 'puppeteer-core';
+import { RENDER_ROUTE } from '@openpaper/core';
 import { findBrowserExecutable } from './browser-path.ts';
 
 const IDLE_CLOSE_MS = 5 * 60 * 1000;
@@ -119,7 +120,7 @@ export class HeadlessRenderer {
         height: Math.max(1, Math.ceil(viewport.height)),
         deviceScaleFactor: viewport.deviceScaleFactor ?? 1,
       });
-      await page.goto(`${this.baseUrl()}/__render/${token}`, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
+      await page.goto(`${this.baseUrl()}${RENDER_ROUTE}${token}`, { waitUntil: 'load', timeout: NAV_TIMEOUT_MS });
       await page.evaluate(waitForAssetsInPage, ASSET_TIMEOUT_MS);
       if (html.includes('data-op-shader=')) {
         await page

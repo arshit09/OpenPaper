@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPatch, createDocument, formatNodeId, formatPageId, Transaction } from '../index.ts';
+import { applyPatch, createDocument, formatNodeId, formatPageId, parseFileReference, Transaction } from '../index.ts';
 import { createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles, setTextRuns, setTextValue } from './ops.ts';
 import { normalizeRuns } from './text-runs.ts';
 import { artboardOf, isArtboard, pageIdOfNode, subtreeOf } from './tree.ts';
@@ -16,6 +16,19 @@ describe('ids', () => {
     expect(formatNodeId(10)).toBe('A-0');
     expect(formatNodeId(87)).toBe('2F-0');
     expect(formatPageId(1)).toBe('p-1-0');
+  });
+});
+
+describe('file references', () => {
+  const id = '01JD8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z8Z';
+  it('reads the file and page from ids, routes and editor URLs', () => {
+    expect(parseFileReference(id)).toEqual({ fileId: id, pageId: null });
+    expect(parseFileReference(`/file/${id}/p-2-0`)).toEqual({ fileId: id, pageId: 'p-2-0' });
+    expect(parseFileReference(`http://127.0.0.1:29880/#/file/${id}/p-2-0/3-0`)).toEqual({ fileId: id, pageId: 'p-2-0' });
+    expect(parseFileReference('not a file')).toBeNull();
+  });
+  it('does not take an older version of a file for a page', () => {
+    expect(parseFileReference(`http://127.0.0.1:29880/#/file/${id}/version/abc123`)).toEqual({ fileId: id, pageId: null });
   });
 });
 

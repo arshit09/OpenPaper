@@ -1,6 +1,8 @@
 import { cssUrls, type StyleMap } from '../styles/css.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
+import { FREEFORM_DISPLAY, parentKindOf, type ParentKind } from '../model/layout.ts';
+import { EMBED_ROUTE, embedPath, MEDIA_ROUTE, PAPER_ASSET_SCHEME, localAssetPath } from '../routes.ts';
 import { isShaderComponent, shaderDef } from '../shaders/registry.ts';
 
 /**
@@ -8,9 +10,6 @@ import { isShaderComponent, shaderDef } from '../shaders/registry.ts';
  * exports) and the editor's React canvas call these, so what agents see in
  * screenshots is exactly what the user sees on the canvas.
  */
-
-/** Sentinel display value for "freeform" containers (children positioned absolutely). */
-export const FREEFORM_DISPLAY = '*';
 
 /** Zero-width joiner keeps empty text nodes one line tall. */
 export const EMPTY_TEXT = '‍';
@@ -26,10 +25,8 @@ export const identityUrls: RenderContext = { resolveUrl: (s) => s };
 
 /** Map `paper-asset://` to the server's local-asset route; leave everything else alone. */
 export function defaultResolveUrl(src: string, origin = ''): string {
-  if (src.startsWith('paper-asset://')) {
-    return `${origin}/local-asset?path=${encodeURIComponent(src.slice('paper-asset://'.length))}`;
-  }
-  if (src.startsWith('/media/') || src.startsWith(EMBED_ROUTE)) return `${origin}${src}`;
+  if (src.startsWith(PAPER_ASSET_SCHEME)) return `${origin}${localAssetPath(src)}`;
+  if (src.startsWith(MEDIA_ROUTE) || src.startsWith(EMBED_ROUTE)) return `${origin}${src}`;
   return src;
 }
 
@@ -41,19 +38,6 @@ function rewriteUrls(value: string, ctx: RenderContext): string {
     if (resolved !== url) out = out.split(url).join(resolved);
   }
   return out;
-}
-
-export function isFreeform(node: NodeRecord): boolean {
-  return node.component === 'PageRoot' || node.styles.display === FREEFORM_DISPLAY;
-}
-
-/** How a node's parent lays it out: canvas root, freeform frame, normal flow, or none. */
-export type ParentKind = 'root' | 'freeform' | 'flow' | 'none';
-
-export function parentKindOf(parent: NodeRecord | undefined): ParentKind {
-  if (!parent) return 'none';
-  if (parent.component === 'PageRoot') return 'root';
-  return isFreeform(parent) ? 'freeform' : 'flow';
 }
 
 /** CSS for a node as rendered (camelCase). The returned object is safe to mutate. */
@@ -113,12 +97,6 @@ export interface RenderSpec {
  */
 export const SHADER_HOST_STYLE = { position: 'absolute', inset: '0', borderRadius: 'inherit' } as const;
 
-/** Script that mounts shader layers in static renders (served by the OpenPaper server). */
-export const SHADER_RUNTIME_PATH = '/__op/shaders.js';
-
-/** Script that draws Lottie layers in static renders. */
-export const LOTTIE_RUNTIME_PATH = '/__op/lottie.js';
-
 /** The frame inside an Embed layer fills it; the canvas, not the page, takes the pointer. */
 export const EMBED_FRAME_STYLE = { display: 'block', width: '100%', height: '100%', border: '0', borderRadius: 'inherit', pointerEvents: 'none' } as const;
 
@@ -171,9 +149,6 @@ export function playbackAttrs(node: NodeRecord): { loop: string; speed: string }
   return { loop: node.attrs?.loop === 'false' ? 'false' : 'true', speed: Number.isFinite(speed) && speed > 0 ? String(speed) : '1' };
 }
 
-/** Server route that serves an Embed layer's HTML into its sandboxed frame. */
-export const EMBED_ROUTE = '/__op/embed/';
-
 /** Short content hash, so a frame reloads when its HTML changes (FNV-1a). */
 function contentHash(text: string): string {
   let h = 0x811c9dc5;
@@ -184,7 +159,7 @@ function contentHash(text: string): string {
 /** Frame URL of an Embed layer: its page, or its own HTML served by the OpenPaper server. */
 export function embedFrameUrl(fileId: string, node: NodeRecord): string {
   if (node.html === undefined) return node.src ?? 'about:blank';
-  return `${EMBED_ROUTE}${encodeURIComponent(fileId)}/${encodeURIComponent(node.id)}?v=${contentHash(node.html)}`;
+  return embedPath(fileId, node.id, contentHash(node.html));
 }
 
 /**

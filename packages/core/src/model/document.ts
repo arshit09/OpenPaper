@@ -1,4 +1,4 @@
-import { formatPageId, newFileId, pageRootIdFor } from './ids.ts';
+import { formatPageId, pageRootIdFor, ulid } from './ids.ts';
 import type { NodeRecord, PageRecord, PaperDocument } from './types.ts';
 
 export const SCHEMA_VERSION = 1 as const;
@@ -27,7 +27,7 @@ export function createDocument(opts: { id?: string; name?: string; now?: string 
   const root = pageRootNode(page.id);
   return {
     schemaVersion: SCHEMA_VERSION,
-    id: opts.id ?? newFileId(),
+    id: opts.id ?? ulid(),
     name: opts.name?.trim() || 'Untitled',
     createdAt: now,
     updatedAt: now,
@@ -45,7 +45,7 @@ export function createDocument(opts: { id?: string; name?: string; now?: string 
 export function cloneDocument(doc: PaperDocument, opts: { id?: string; name?: string; now?: string } = {}): PaperDocument {
   const now = opts.now ?? new Date().toISOString();
   const copy = JSON.parse(JSON.stringify(doc)) as PaperDocument;
-  copy.id = opts.id ?? newFileId();
+  copy.id = opts.id ?? ulid();
   copy.name = opts.name?.trim() || `${doc.name} (copy)`;
   copy.createdAt = now;
   copy.updatedAt = now;

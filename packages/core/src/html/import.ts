@@ -4,7 +4,7 @@ import { cssUrls, parseInlineStyle, pxValue, type StyleMap } from '../styles/css
 import { hasBoxStyles, INHERITED_TEXT_PROPS, normalizeNodeStyles, stripInertStyles } from '../styles/normalize.ts';
 import { findShader, type ShaderComponent, type ShaderProps } from '../shaders/registry.ts';
 import { applyShaderPropsPatch, SHADER_DEFAULT_SIZE, shaderPresetProps } from '../shaders/props.ts';
-import { FREEFORM_DISPLAY } from '../render/render-spec.ts';
+import { FREEFORM_DISPLAY } from '../model/layout.ts';
 import { inlineRunStyles, normalizeRuns } from '../model/text-runs.ts';
 import type { KeyframesRecord, TextRun } from '../model/types.ts';
 import { animationNames, keyframesName, renameAnimationValue, renameSvgAnimations, svgAnimationNames } from '../animation/keyframes.ts';

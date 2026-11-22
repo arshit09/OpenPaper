@@ -8,6 +8,7 @@ import type {
   FigmaPaint,
   FigmaPath,
 } from './decode.ts';
+import { FIGMA_IMAGE_SCHEME } from '../routes.ts';
 
 /**
  * Figma nodes → HTML/CSS in the dialect OpenPaper imports (inline styles, flexbox, layer-name).
@@ -34,8 +35,6 @@ export interface FigmaConvertResult {
   warnings: string[];
 }
 
-/** URL scheme for Figma image fills; the server resolves it with the Figma REST API. */
-export const FIGMA_IMAGE_SCHEME = 'figma-image://';
 
 const SKIPPED_TYPES = new Set(['DOCUMENT', 'CANVAS', 'SLICE', 'CONNECTOR', 'STICKY', 'SHAPE_WITH_TEXT', 'STAMP', 'WIDGET', 'CODE_BLOCK', 'TABLE', 'WASHI_TAPE', 'HIGHLIGHT', 'VARIABLE', 'VARIABLE_SET']);
 const SHAPE_TYPES = new Set(['VECTOR', 'STAR', 'REGULAR_POLYGON', 'BOOLEAN_OPERATION', 'LINE']);

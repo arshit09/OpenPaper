@@ -6,15 +6,16 @@ import {
   descendantsBfs,
   displayName,
   generateJsx,
+  type MatchEntry,
   matchNode,
   nodeInfo,
+  type NodeRecord,
+  pageIdOfNode,
   primaryImageUrl,
   readerOf,
   selectionInfo,
   subtreeOf,
   treeSummary,
-  type MatchEntry,
-  type NodeRecord,
 } from '@openpaper/core';
 import { assetUrlToPath } from '../media.ts';
 import {
@@ -23,7 +24,6 @@ import {
   editorUrl,
   layoutFor,
   nodeNotFoundLong,
-  pageIdOfNodeIn,
   record,
   requireNode,
   resolvePageId,
@@ -62,7 +62,7 @@ export async function getSelection(call: Call): Promise<HandlerResult> {
 export async function getNodeInfo(call: Call): Promise<HandlerResult> {
   const d = doc(call);
   const node = requireNode(call, call.args.nodeId);
-  const layout = await layoutFor(call, pageIdOfNodeIn(d, node));
+  const layout = await layoutFor(call, pageIdOfNode(readerOf(d), node.id));
   record(call, [node.id], 'read');
   return { data: nodeInfo(readerOf(d), node, layout) };
 }
@@ -70,7 +70,7 @@ export async function getNodeInfo(call: Call): Promise<HandlerResult> {
 export async function getChildren(call: Call): Promise<HandlerResult> {
   const d = doc(call);
   const node = requireNode(call, call.args.nodeId, nodeNotFoundLong(call.args.nodeId, 'Use get_tree_summary or get_selection to discover valid node IDs.'));
-  const layout = await layoutFor(call, pageIdOfNodeIn(d, node));
+  const layout = await layoutFor(call, pageIdOfNode(readerOf(d), node.id));
   record(call, [node.id], 'read');
   return { data: childrenInfo(readerOf(d), node, layout) };
 }
@@ -82,7 +82,7 @@ export async function getTreeSummary(call: Call): Promise<HandlerResult> {
     call.args.nodeId,
     nodeNotFoundLong(call.args.nodeId, 'Use get_selection to find selected nodes, or get_children on an artboard to explore the hierarchy.')
   );
-  const layout = await layoutFor(call, pageIdOfNodeIn(d, node));
+  const layout = await layoutFor(call, pageIdOfNode(readerOf(d), node.id));
   record(call, [node.id], 'read');
   return { data: treeSummary(readerOf(d), node, call.args.depth, layout) };
 }

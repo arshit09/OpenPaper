@@ -1,6 +1,14 @@
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cleanSvgMarkup, cloneDocument, createDocument, normalizeDocument, ulid, type PaperDocument } from '@openpaper/core';
+import {
+  cleanSvgMarkup,
+  cloneDocument,
+  createDocument,
+  normalizeDocument,
+  type PaperDocument,
+  ulid,
+  ULID_RE,
+} from '@openpaper/core';
 import { writeFileAtomic } from './fs-utils.ts';
 import type { OpenPaperPaths } from './paths.ts';
 
@@ -19,7 +27,6 @@ interface IndexFile {
   resources: Record<string, ResourceEntry>;
 }
 
-const FILE_ID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
  * Local file storage. Each design lives in `<home>/files/<id>.json`; `index.json`
@@ -50,7 +57,7 @@ export class FileStore {
     for (const name of await readdir(this.paths.files)) {
       if (!name.endsWith('.json')) continue;
       const id = name.slice(0, -5);
-      if (!FILE_ID_RE.test(id)) continue;
+      if (!ULID_RE.test(id)) continue;
       onDisk.add(id);
       if (!this.index.resources[id]) {
         try {
@@ -81,7 +88,7 @@ export class FileStore {
   }
 
   private filePath(id: string): string {
-    if (!FILE_ID_RE.test(id)) throw new Error(`Invalid file id "${id}"`);
+    if (!ULID_RE.test(id)) throw new Error(`Invalid file id "${id}"`);
     return join(this.paths.files, `${id}.json`);
   }
 

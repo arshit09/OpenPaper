@@ -1,4 +1,5 @@
 import type { StyleMap } from './css.ts';
+import { FREEFORM_DISPLAY } from '../model/layout.ts';
 
 /**
  * CSS normalization shared by HTML import, update_styles and create_artboard.
@@ -302,7 +303,7 @@ export function stripInertStyles(styles: StyleMap, parentDisplay: string | undef
   if (!parentGrid) {
     for (const k of ['gridColumn', 'gridColumnStart', 'gridColumnEnd', 'gridRow', 'gridRowStart', 'gridRowEnd', 'gridArea']) drop(k);
   }
-  if (parentFlex || parentDisplay === '*' || absolute) drop('justifySelf');
+  if (parentFlex || parentDisplay === FREEFORM_DISPLAY || absolute) drop('justifySelf');
   if (absolute) drop('alignSelf');
   if (!isFlexLike(own)) {
     drop('flexDirection');

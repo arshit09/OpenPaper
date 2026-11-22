@@ -11,12 +11,11 @@ import {
   embedFrameUrl,
   embedSandbox,
   EMBED_FRAME_STYLE,
-  LOTTIE_RUNTIME_PATH,
-  parentKindOf,
   renderSpec,
-  SHADER_RUNTIME_PATH,
   type RenderContext,
 } from './render-spec.ts';
+import { parentKindOf } from '../model/layout.ts';
+import { LOTTIE_RUNTIME_PATH, SHADER_RUNTIME_PATH } from '../routes.ts';
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

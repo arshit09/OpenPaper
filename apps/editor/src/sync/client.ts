@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '@openpaper/core';
+import { PROTOCOL_VERSION, WS_PATH, type ClientMessage, type ServerMessage } from '@openpaper/core';
 
 type PushMessage = Exclude<ServerMessage, { t: 'res' } | { t: 'rpc' } | { t: 'welcome' }>;
 type Listener = (message: PushMessage) => void;
@@ -39,7 +39,7 @@ export class SyncClient {
 
   static defaultUrl(): string {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    return `${proto}//${location.host}/ws`;
+    return `${proto}//${location.host}${WS_PATH}`;
   }
 
   private setState(state: ConnectionState) {

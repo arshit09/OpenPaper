@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, isAbsolute, join, normalize, resolve } from 'node:path';
-import { dotLottieToJson, lottieInfo, looksLikeLottie } from '@openpaper/core';
+import { dotLottieToJson, lottieInfo, looksLikeLottie, MEDIA_ROUTE, PAPER_ASSET_SCHEME } from '@openpaper/core';
 import { writeFileAtomic } from './fs-utils.ts';
 
 export const IMAGE_MIME: Record<string, string> = {
@@ -34,7 +34,6 @@ const EXT_FOR_MIME: Record<string, string> = Object.fromEntries(
 /** A dotLottie archive; stored as the Lottie JSON it holds. */
 const DOTLOTTIE_MIME = 'application/zip';
 
-export const MEDIA_ROUTE = '/media/';
 const MAX_MEDIA_BYTES = 100 * 1024 * 1024;
 
 export interface StoredMedia {
@@ -106,9 +105,8 @@ export class MediaStore {
  * and drive-relative paths.
  */
 export function assetUrlToPath(rawUrl: string, platform: NodeJS.Platform = process.platform): string | null {
-  const prefix = 'paper-asset://';
-  if (!rawUrl.startsWith(prefix)) return null;
-  let raw = rawUrl.slice(prefix.length).split(/[?#]/)[0]!;
+  if (!rawUrl.startsWith(PAPER_ASSET_SCHEME)) return null;
+  let raw = rawUrl.slice(PAPER_ASSET_SCHEME.length).split(/[?#]/)[0]!;
   try {
     raw = decodeURIComponent(raw);
   } catch {

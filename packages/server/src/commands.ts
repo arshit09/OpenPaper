@@ -2,21 +2,24 @@ import {
   applyShaderPropsPatch,
   collectImageUrls,
   collectMediaUrls,
+  type CommandResult,
   createSubtree,
   deleteSubtree,
   duplicateSubtree,
+  type EditorCommand,
   findFreeSpot,
   FREEFORM_DISPLAY,
   importHtml,
   insertImported,
   isFreeform,
+  laysOutChildren,
   moveNode,
-  newMessageId,
   newPageRecord,
-  newThreadId,
+  type NodeRecord,
   OpError,
   pageRootNode,
   patchStyles,
+  positionedRect,
   pxValue,
   renameNode,
   setNodeFlags,
@@ -26,23 +29,12 @@ import {
   shaderPresetProps,
   subtreeOf,
   topLevelBoxes,
-  type CommandResult,
-  type EditorCommand,
-  type NodeRecord,
   type Transaction,
+  ulid,
 } from '@openpaper/core';
 import type { AssetResolver } from './assets.ts';
 import type { ActorRef, LiveDocument } from './hub.ts';
 import { LOCAL_USER_ID } from './tools/comment-tools.ts';
-
-function freeformRect(n: NodeRecord) {
-  return {
-    left: pxValue(n.styles.left) ?? 0,
-    top: pxValue(n.styles.top) ?? 0,
-    width: pxValue(n.styles.width) ?? 0,
-    height: pxValue(n.styles.height) ?? 0,
-  };
-}
 
 /** Remember the local user's display name so comment tools can show it. */
 function ensureLocalUser(tx: Transaction, displayName: string) {
@@ -232,13 +224,13 @@ export async function executeCommand(
           if (place) {
             if (place.styles) patchStyles(tx, rootId, place.styles);
           } else if (parent.component === 'PageRoot') {
-            const r = freeformRect(src);
+            const r = positionedRect(src);
             const spot = findFreeSpot(topLevelBoxes(tx, parent, null, new Set([rootId])), r.width || 400, r.height || 300, {
               anchor: { minX: r.left, minY: r.top, maxX: r.left + (r.width || 400), maxY: r.top + (r.height || 300) },
             });
             patchStyles(tx, rootId, { left: `${spot.x}px`, top: `${spot.y}px` });
           } else if (cmd.offset && (isFreeform(parent) || src.styles.position === 'absolute')) {
-            const r = freeformRect(src);
+            const r = positionedRect(src);
             patchStyles(tx, rootId, { left: `${r.left + cmd.offset.x}px`, top: `${r.top + cmd.offset.y}px` });
           }
         }
@@ -281,7 +273,7 @@ export async function executeCommand(
         // Absolutely positioned layers in a flow frame are wrapped like freeform ones, in place.
         const absolute = !isFreeform(parent) && nodes.every((n) => n.styles.position === 'absolute');
         const freeform = isFreeform(parent) || absolute;
-        const rects = order.map(freeformRect);
+        const rects = order.map(positionedRect);
         const minX = Math.min(...rects.map((r) => r.left));
         const minY = Math.min(...rects.map((r) => r.top));
         const maxX = Math.max(...rects.map((r) => r.left + r.width));
@@ -306,12 +298,12 @@ export async function executeCommand(
           index
         );
         // A wrapper that lays out its children (flex, grid) takes them out of absolute positioning.
-        const laidOut = /flex|grid/.test(String(cmd.styles?.display ?? ''));
+        const laidOut = laysOutChildren(cmd.styles?.display ? String(cmd.styles.display) : undefined);
         order.forEach((n, i) => {
           moveNode(tx, n.id, frame.id, i);
           if (laidOut) patchStyles(tx, n.id, { position: null, left: null, top: null, right: null, bottom: null });
           else if (freeform) {
-            const r = freeformRect(n);
+            const r = positionedRect(n);
             patchStyles(tx, n.id, { left: `${r.left - minX}px`, top: `${r.top - minY}px` });
           }
         });
@@ -325,13 +317,13 @@ export async function executeCommand(
           if (!frame || frame.component !== 'Frame' || !frame.parentId) continue;
           const parent = tx.getNode(frame.parentId)!;
           let index = parent.children.indexOf(id);
-          const offset = freeformRect(frame);
+          const offset = positionedRect(frame);
           // Children of a freeform frame keep their place (as absolute layers when the parent is a flow frame).
           const keepPlace = isFreeform(frame) && (isFreeform(parent) || frame.styles.position === 'absolute');
           for (const childId of [...frame.children]) {
             moveNode(tx, childId, parent.id, index++);
             if (keepPlace) {
-              const r = freeformRect(tx.getNode(childId)!);
+              const r = positionedRect(tx.getNode(childId)!);
               patchStyles(tx, childId, { ...(isFreeform(parent) ? {} : { position: 'absolute' }), left: `${r.left + offset.left}px`, top: `${r.top + offset.top}px` });
             }
             ids.push(childId);
@@ -411,7 +403,7 @@ export async function executeCommand(
       case 'createComment': {
         ensureLocalUser(tx, services.userName);
         const now = Date.now();
-        const threadId = newThreadId();
+        const threadId = ulid();
         const nodeId = cmd.nodeId ?? tx.getPage(cmd.pageId)?.rootId;
         if (!nodeId) throw new OpError('Page not found');
         tx.putThread({
@@ -422,7 +414,7 @@ export async function executeCommand(
           yOffset: cmd.position.y,
           status: 'open',
           userId: LOCAL_USER_ID,
-          messages: [{ id: newMessageId(), userId: LOCAL_USER_ID, text: cmd.text, mentions: [], reactions: [], attachments: [], createdAt: now, updatedAt: now }],
+          messages: [{ id: ulid(), userId: LOCAL_USER_ID, text: cmd.text, mentions: [], reactions: [], attachments: [], createdAt: now, updatedAt: now }],
           createdAt: now,
           updatedAt: now,
         });
@@ -436,7 +428,7 @@ export async function executeCommand(
         tx.putThread({
           ...t,
           updatedAt: now,
-          messages: [...t.messages, { id: newMessageId(), userId: LOCAL_USER_ID, text: cmd.text, mentions: [], reactions: [], attachments: [], createdAt: now, updatedAt: now }],
+          messages: [...t.messages, { id: ulid(), userId: LOCAL_USER_ID, text: cmd.text, mentions: [], reactions: [], attachments: [], createdAt: now, updatedAt: now }],
         });
         return {};
       }

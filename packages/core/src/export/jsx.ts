@@ -7,7 +7,7 @@ import { isArtboard } from '../model/tree.ts';
 import { parseInlineStyle, toKebabCase, type StyleMap } from '../styles/css.ts';
 import { svgAttrToReact } from '../html/sanitize.ts';
 import { scopeSvgIds } from '../html/svg.ts';
-import { isFreeform } from '../render/render-spec.ts';
+import { isFreeform } from '../model/layout.ts';
 import { shaderDef, shaderHasColorBack, type ShaderDef } from '../shaders/registry.ts';
 import { shaderColorToHex } from '../shaders/props.ts';
 import { SHADER_LIBRARY_VERSION } from '../shaders/presets.generated.ts';

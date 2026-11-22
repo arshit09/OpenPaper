@@ -1,4 +1,4 @@
-import { FREEFORM_DISPLAY, isFreeform } from '../render/render-spec.ts';
+import { FREEFORM_DISPLAY, isFreeform } from '../model/layout.ts';
 import { normalizeStyleValue, type StyleMap } from '../styles/css.ts';
 import { renameImportedAnimations, type ImportedNode } from '../html/import.ts';
 import { mergeKeyframes } from '../animation/keyframes.ts';
@@ -203,4 +203,3 @@ export function applyStylePatch(tx: Transaction, nodeId: string, styles: Record<
   return patchStyles(tx, nodeId, patch);
 }
 
-export { FREEFORM_DISPLAY };

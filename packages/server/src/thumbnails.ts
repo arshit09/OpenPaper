@@ -1,13 +1,12 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PageRecord, PaperDocument, ResourceInfo } from '@openpaper/core';
+import { THUMBNAIL_ROUTE, ULID_RE, type PageRecord, type PaperDocument, type ResourceInfo } from '@openpaper/core';
 import { writeFileAtomic } from './fs-utils.ts';
 import type { DocumentHub } from './hub.ts';
 import type { RenderService } from './render/service.ts';
 import type { FileStore } from './storage.ts';
 import type { ViewRegistry } from './views.ts';
 
-export const THUMBNAIL_ROUTE = '/api/thumbnails/';
 
 /** Pixel size of a thumbnail: a file card's preview area at 2x. */
 const WIDTH = 560;
@@ -16,7 +15,6 @@ const HEIGHT = 260;
 const IDLE_MS = 15_000;
 /** The same for a file nobody has open (an agent working on it while the home screen shows). */
 const UNWATCHED_IDLE_MS = 2_000;
-const NAME_RE = /^([0-9A-HJKMNP-TV-Z]{26})\.webp$/;
 
 interface Entry {
   /** The document's `updatedAt` when the thumbnail was taken. */
@@ -115,7 +113,7 @@ export class ThumbnailService {
 
   /** The image behind a `THUMBNAIL_ROUTE` name, or null. */
   pathFor(name: string): string | null {
-    const id = NAME_RE.exec(name)?.[1];
+    const id = name.endsWith('.webp') && ULID_RE.test(name.slice(0, -5)) ? name.slice(0, -5) : undefined;
     return id && this.manifest.files[id]?.image ? join(this.opts.dir, name) : null;
   }
 

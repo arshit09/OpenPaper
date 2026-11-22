@@ -3,6 +3,7 @@ import { openSync } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from './fs-utils.ts';
+import { HEALTH_PATH } from '@openpaper/core';
 import { DEFAULT_PORT, type OpenPaperPaths } from './paths.ts';
 
 export interface ServerInfo {
@@ -40,7 +41,7 @@ export interface Health {
 
 export async function probeHealth(port: number, timeoutMs = 1500): Promise<Health | null> {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetch(`http://127.0.0.1:${port}${HEALTH_PATH}`, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;
     const body = (await res.json()) as Health;
     return body?.name === 'openpaper' ? body : null;

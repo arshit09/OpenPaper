@@ -1,9 +1,9 @@
 import { shaderDef } from '../shaders/registry.ts';
 import { displayName, primaryImageUrl } from '../model/labels.ts';
 import type { DocReader } from '../model/transaction.ts';
-import { artboardOf, isArtboard } from '../model/tree.ts';
+import { artboardFrameOf, childrenOf, descendantsBfs, isArtboard, isLocked } from '../model/tree.ts';
 import type { LayoutMap, MeasuredBox, NodeRecord, PageListItem } from '../model/types.ts';
-import { FREEFORM_DISPLAY, isFreeform } from '../render/render-spec.ts';
+import { FREEFORM_DISPLAY, isFreeform } from '../model/layout.ts';
 import { pxValue } from '../styles/css.ts';
 import { filterTokens, tokenCssName } from '../tokens/tokens.ts';
 
@@ -24,21 +24,6 @@ export interface Position {
   worldY: number | null;
   x: number | null;
   y: number | null;
-}
-
-/** Non-deleted children of a node in layer order. */
-export function childrenOf(reader: DocReader, node: NodeRecord): NodeRecord[] {
-  return node.children.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n);
-}
-
-/** Breadth-first list of all descendants. */
-export function descendantsBfs(reader: DocReader, node: NodeRecord): NodeRecord[] {
-  // The output doubles as the queue: `shift()` and spreading wide child lists don't scale.
-  const out = childrenOf(reader, node);
-  for (let i = 0; i < out.length; i++) {
-    for (const child of childrenOf(reader, out[i]!)) out.push(child);
-  }
-  return out;
 }
 
 const TRANSFORM_KEYS = ['transform', 'translate', 'rotate', 'scale'];
@@ -91,22 +76,6 @@ export function sizeOf(node: NodeRecord, layout: LayoutMap | null): { width: num
   const width = m ? m.width : pxValue(node.styles.width) ?? 0;
   const height = m ? m.height : pxValue(node.styles.height) ?? 0;
   return { width: width || null, height: height || null };
-}
-
-/** The artboard containing a node, null for artboards themselves and page-level items. */
-export function artboardFrameOf(reader: DocReader, node: NodeRecord): NodeRecord | null {
-  const parent = node.parentId ? reader.getNode(node.parentId) : undefined;
-  if (!parent || parent.component === 'PageRoot') return null;
-  return artboardOf(reader, node.id);
-}
-
-export function isNodeLocked(reader: DocReader, node: NodeRecord): boolean {
-  let n: NodeRecord | undefined = node;
-  while (n) {
-    if (n.isLocked) return true;
-    n = n.parentId ? reader.getNode(n.parentId) : undefined;
-  }
-  return false;
 }
 
 export function fontFamiliesUsed(reader: DocReader): string[] {
@@ -224,7 +193,7 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
     x: pos.x,
     y: pos.y,
     isVisible: node.isVisible,
-    isLocked: isNodeLocked(reader, node),
+    isLocked: isLocked(reader, node),
     parentId: node.parentId,
     childIds: childIds.slice(0, LIMITS.children),
     childCount: childIds.length,

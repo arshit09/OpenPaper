@@ -1,24 +1,32 @@
+import { pageIdFromRootId } from './ids.ts';
 import type { DocReader } from './transaction.ts';
-import type { NodeRecord } from './types.ts';
+import type { NodeRecord, PaperDocument } from './types.ts';
 
-const ROOT_PREFIX = 'root_node_';
+/** Parent walks stop here, so a corrupt parent cycle can't hang a caller. */
+const MAX_DEPTH = 10_000;
 
-/** Page id for a PageRoot node id (`root_node_<pageId>`). */
-export function pageIdFromRootId(rootId: string): string | null {
-  return rootId.startsWith(ROOT_PREFIX) ? rootId.slice(ROOT_PREFIX.length) : null;
+/** The first page in the page list that exists, or null. */
+export function firstPageId(doc: Pick<PaperDocument, 'pageList' | 'pages'>): string | null {
+  return doc.pageList.find((p) => p.type === 'page' && doc.pages[p.id])?.id ?? null;
 }
 
-/** Walk up from a node to its PageRoot and return the page id, or null. */
+/** The page holding a node: the page whose root is the node's PageRoot. */
 export function pageIdOfNode(reader: DocReader, nodeId: string): string | null {
   const root = pageRootOfNode(reader, nodeId);
-  return root ? pageIdFromRootId(root.id) : null;
+  if (!root) return null;
+  const direct = pageIdFromRootId(root.id);
+  if (direct && reader.getPage(direct)?.rootId === root.id) return direct;
+  for (const item of reader.getPageList()) {
+    if (item.type === 'page' && reader.getPage(item.id)?.rootId === root.id) return item.id;
+  }
+  return null;
 }
 
 /** The PageRoot ancestor (or the node itself when it is a PageRoot). */
 export function pageRootOfNode(reader: DocReader, nodeId: string): NodeRecord | null {
   let node = reader.getNode(nodeId);
   let guard = 0;
-  while (node && guard++ < 10_000) {
+  while (node && guard++ < MAX_DEPTH) {
     if (node.component === 'PageRoot') return node;
     if (!node.parentId) return null;
     node = reader.getNode(node.parentId);
@@ -36,7 +44,7 @@ export function isArtboard(reader: DocReader, node: NodeRecord | undefined): boo
 export function artboardOf(reader: DocReader, nodeId: string): NodeRecord | null {
   let node = reader.getNode(nodeId);
   let guard = 0;
-  while (node && guard++ < 10_000) {
+  while (node && guard++ < MAX_DEPTH) {
     if (node.component === 'PageRoot') return null;
     if (isArtboard(reader, node)) return node;
     node = node.parentId ? reader.getNode(node.parentId) : undefined;
@@ -44,12 +52,19 @@ export function artboardOf(reader: DocReader, nodeId: string): NodeRecord | null
   return null;
 }
 
+/** The artboard containing a node; null for artboards themselves and page-level items. */
+export function artboardFrameOf(reader: DocReader, node: NodeRecord): NodeRecord | null {
+  const parent = node.parentId ? reader.getNode(node.parentId) : undefined;
+  if (!parent || parent.component === 'PageRoot') return null;
+  return artboardOf(reader, node.id);
+}
+
 /** Ancestors from parent up to (and including) the PageRoot. */
 export function ancestorsOf(reader: DocReader, nodeId: string): NodeRecord[] {
   const out: NodeRecord[] = [];
   let node = reader.getNode(nodeId);
   let guard = 0;
-  while (node?.parentId && guard++ < 10_000) {
+  while (node?.parentId && guard++ < MAX_DEPTH) {
     const parent = reader.getNode(node.parentId);
     if (!parent) break;
     out.push(parent);
@@ -61,6 +76,26 @@ export function ancestorsOf(reader: DocReader, nodeId: string): NodeRecord[] {
 /** True if `ancestorId` is a strict ancestor of `nodeId`. */
 export function isAncestorOf(reader: DocReader, ancestorId: string, nodeId: string): boolean {
   return ancestorsOf(reader, nodeId).some((n) => n.id === ancestorId);
+}
+
+/** Locked itself or inside a locked layer. */
+export function isLocked(reader: DocReader, node: NodeRecord): boolean {
+  return !!node.isLocked || ancestorsOf(reader, node.id).some((n) => n.isLocked);
+}
+
+/** Children of a node in layer order (missing records skipped). */
+export function childrenOf(reader: DocReader, node: NodeRecord): NodeRecord[] {
+  return node.children.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n);
+}
+
+/** Breadth-first list of all descendants. */
+export function descendantsBfs(reader: DocReader, node: NodeRecord): NodeRecord[] {
+  // The output doubles as the queue: `shift()` and spreading wide child lists don't scale.
+  const out = childrenOf(reader, node);
+  for (let i = 0; i < out.length; i++) {
+    for (const child of childrenOf(reader, out[i]!)) out.push(child);
+  }
+  return out;
 }
 
 /** Pre-order list of the subtree rooted at `rootId` (root included). */
@@ -75,26 +110,6 @@ export function subtreeOf(reader: DocReader, rootId: string): NodeRecord[] {
     for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
   }
   return out;
-}
-
-/** Count of nodes in a subtree, root excluded. */
-export function descendantCount(reader: DocReader, rootId: string): number {
-  return Math.max(0, subtreeOf(reader, rootId).length - 1);
-}
-
-/** Depth-limited walk with the depth of each node (root = 0). */
-export function walkWithDepth(
-  reader: DocReader,
-  rootId: string,
-  visit: (node: NodeRecord, depth: number) => boolean | void
-): void {
-  const recurse = (id: string, depth: number) => {
-    const node = reader.getNode(id);
-    if (!node) return;
-    if (visit(node, depth) === false) return;
-    for (const child of node.children) recurse(child, depth + 1);
-  };
-  recurse(rootId, 0);
 }
 
 /** Text of a node's subtree, concatenated (used for reference prompts and search). */

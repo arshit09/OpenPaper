@@ -3,16 +3,17 @@ import { copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   cleanSvgMarkup,
-  normalizeDocument,
-  SCHEMA_VERSION,
   type CommentThread,
   type CommentUser,
+  countersFor,
   type DocCounters,
   type KeyframesRecord,
   type NodeRecord,
+  normalizeDocument,
   type PageListItem,
   type PageRecord,
   type PaperDocument,
+  SCHEMA_VERSION,
   type TokenRecord,
 } from '@openpaper/core';
 import { writeFileAtomic } from '../fs-utils.ts';
@@ -186,21 +187,6 @@ export function readmeFor(doc: PaperDocument): string {
     README_MARKER,
     '',
   ].join('\n');
-}
-
-/** Id counters past every id in use (`2F-0` → nodes 87, `p-3-0` → pages 3), so new ids never clash. */
-function countersFor(nodes: Record<string, NodeRecord>, pages: Record<string, PageRecord>): DocCounters {
-  let n = 0;
-  let p = 0;
-  for (const id of Object.keys(nodes)) {
-    const m = /^([0-9A-Z]+)-[0-9A-Z]+$/.exec(id);
-    if (m) n = Math.max(n, parseInt(m[1]!, 36));
-  }
-  for (const id of Object.keys(pages)) {
-    const m = /^p-([0-9a-z]+)-[0-9a-z]+$/.exec(id);
-    if (m) p = Math.max(p, parseInt(m[1]!, 36));
-  }
-  return { nodes: n, pages: p };
 }
 
 /** Rebuild a document from a design folder's files (`read` returns a file's text, or undefined when absent). */

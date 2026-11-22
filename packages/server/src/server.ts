@@ -14,7 +14,8 @@ import { DocumentHub } from './hub.ts';
 import { ImageGenService } from './images.ts';
 import { createMcpHttpHandler } from './mcp/http.ts';
 import { MediaStore } from './media.ts';
-import { DEFAULT_PORT, MCP_PATH, type OpenPaperPaths } from './paths.ts';
+import { MCP_PATH } from '@openpaper/core';
+import { DEFAULT_PORT, type OpenPaperPaths } from './paths.ts';
 import { PresenceService } from './presence.ts';
 import { HeadlessRenderer } from './render/headless.ts';
 import { createRuntimeLoader, createShaderRuntimeLoader } from './render/shader-runtime-loader.ts';
@@ -265,4 +266,4 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   return { url, editorUrl: opts.dev ? 'http://127.0.0.1:5173' : url, port, env, close };
 }
 
-export { DEFAULT_PORT, MCP_PATH };
+export { DEFAULT_PORT };

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { HARNESSES, installHarness, isHarnessId, uninstallHarness } from './harness.ts';
-import { DEFAULT_PORT, MCP_PATH, resolvePaths } from './paths.ts';
+import { MCP_PATH, SHUTDOWN_PATH } from '@openpaper/core';
+import { DEFAULT_PORT, resolvePaths } from './paths.ts';
 import { findBrowserExecutable } from './render/browser-path.ts';
 import { ensureServer, findRunningServer, readServerInfo } from './server-info.ts';
 import { VERSION } from './version.ts';
@@ -145,7 +146,7 @@ async function main() {
     case 'stop': {
       const running = await findRunningServer(paths, port);
       if (!running) return console.log('OpenPaper is not running.');
-      await fetch(`http://127.0.0.1:${running.port}/api/shutdown`, { method: 'POST' }).catch(() => {});
+      await fetch(`http://127.0.0.1:${running.port}${SHUTDOWN_PATH}`, { method: 'POST' }).catch(() => {});
       console.log('OpenPaper stopped.');
       return;
     }

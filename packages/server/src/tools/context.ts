@@ -13,6 +13,7 @@ import type { ViewRegistry } from '../views.ts';
 import type { ImageGenService } from '../images.ts';
 import type { TailwindService } from '../tailwind.ts';
 import type { ToolDefinition } from './definitions.ts';
+import { firstPageId } from '@openpaper/core';
 
 /** Services available to tool handlers. */
 export interface ToolEnv {
@@ -64,9 +65,9 @@ export function activePageId(call: Call): string {
   const d = doc(call);
   const viewed = call.env.views.viewFor(d.id)?.pageId;
   if (viewed && d.pages[viewed]) return viewed;
-  const first = d.pageList.find((p) => p.type === 'page' && d.pages[p.id]);
+  const first = firstPageId(d);
   if (!first) throw new ToolError('This file has no pages.');
-  return first.id;
+  return first;
 }
 
 /** Resolve an explicit or default page id, with Paper's error messages. */
@@ -81,13 +82,6 @@ export function resolvePageId(call: Call, pageId: string | undefined): string {
   if (!page) throw new ToolError(`Page not found: "${id}". Use get_basic_info to list the pages in the currently open file.`);
   if (!d.nodes[page.rootId]) throw new ToolError(`Page root not found: "${id}".`);
   return id;
-}
-
-export function pageIdOfNodeIn(d: PaperDocument, node: NodeRecord): string | null {
-  let n: NodeRecord | undefined = node;
-  while (n && n.component !== 'PageRoot') n = n.parentId ? d.nodes[n.parentId] : undefined;
-  if (!n) return null;
-  return Object.values(d.pages).find((p) => p.rootId === n!.id)?.id ?? null;
 }
 
 /** Measured layout for a page (null when nothing can render it). */

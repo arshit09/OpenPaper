@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import {
-  newFileId,
+  ulid,
   type PaperDocument,
   type Transaction,
   type VcsBranch,
@@ -1034,7 +1034,7 @@ export class VcsService {
     for (const [id, b] of Object.entries(this.data.files)) if (samePath(b.dir, dir) && this.opts.store.has(id)) return id;
     const doc = await readDesignFolder(dir, this.opts.mediaDir);
     const designId = doc.id;
-    if (this.opts.store.has(doc.id)) doc.id = newFileId();
+    if (this.opts.store.has(doc.id)) doc.id = ulid();
     const root = await git(['rev-parse', '--show-toplevel'], { cwd: dir }).then((s) => resolve(s.trim()), () => null);
     const url = root ? await originUrl(root) : null;
     await this.opts.store.save(doc);

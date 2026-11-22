@@ -1,7 +1,7 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
-import { MCP_PATH } from '../paths.ts';
+import { MCP_PATH } from '@openpaper/core';
 
 const CLIENT_INFO_META_KEY = 'io.modelcontextprotocol/clientInfo';
 

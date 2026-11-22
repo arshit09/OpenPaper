@@ -3,7 +3,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const DEFAULT_PORT = 29_880;
-export const MCP_PATH = '/mcp';
 
 export interface OpenPaperPaths {
   home: string;

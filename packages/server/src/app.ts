@@ -3,12 +3,24 @@ import { stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
 import { pipeline, type Duplex } from 'node:stream';
-import { assetUrlToPath, IMAGE_MIME, MEDIA_MIME, MEDIA_ROUTE, type MediaStore } from './media.ts';
-import { EMBED_ROUTE, LOTTIE_RUNTIME_PATH, SHADER_RUNTIME_PATH } from '@openpaper/core';
+import { assetUrlToPath, IMAGE_MIME, MEDIA_MIME, type MediaStore } from './media.ts';
+import {
+  EMBED_ROUTE,
+  HEALTH_PATH,
+  LOCAL_ASSET_ROUTE,
+  LOTTIE_RUNTIME_PATH,
+  MCP_PATH,
+  MEDIA_ROUTE,
+  PAPER_ASSET_SCHEME,
+  parseEmbedPath,
+  RENDER_ROUTE,
+  SHADER_RUNTIME_PATH,
+  SHUTDOWN_PATH,
+  THUMBNAIL_ROUTE,
+  UPLOAD_PATH,
+} from '@openpaper/core';
 import { embedDocument, EMBED_HEADERS } from './embed.ts';
-import { MCP_PATH } from './paths.ts';
 import type { OriginPolicy } from './security.ts';
-import { THUMBNAIL_ROUTE } from './thumbnails.ts';
 
 const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -142,10 +154,10 @@ export function createApp(h: AppHandlers): Server {
     if (path.startsWith('/.well-known/')) return void res.writeHead(404).end();
 
     // --- API ------------------------------------------------------------
-    if (path === '/api/health') {
+    if (path === HEALTH_PATH) {
       return sendJson(res, 200, { ok: true, name: 'openpaper', version: h.version, pid: process.pid });
     }
-    if (path === '/api/upload' && req.method === 'POST') {
+    if (path === UPLOAD_PATH && req.method === 'POST') {
       if (!h.policy.sameOrigin(req)) return sendJson(res, 403, { status: 'forbidden', message: 'Cross-origin upload rejected' });
       const body = await readBody(req, 100 * 1024 * 1024);
       const stored = await h.media.put(body, String(req.headers['content-type'] ?? 'application/octet-stream'));
@@ -158,7 +170,7 @@ export function createApp(h: AppHandlers): Server {
       // Each new thumbnail gets a new `?v=`, so a URL's image never changes.
       return sendFile(res, file, 'image/webp', 'private, max-age=31536000, immutable', MEDIA_HEADERS);
     }
-    if (path === '/api/shutdown' && req.method === 'POST') {
+    if (path === SHUTDOWN_PATH && req.method === 'POST') {
       if (!h.policy.noBrowserOrigin(req)) return sendJson(res, 403, { status: 'forbidden' });
       sendJson(res, 200, { ok: true });
       setTimeout(() => h.shutdown(), 50);
@@ -175,24 +187,24 @@ export function createApp(h: AppHandlers): Server {
     if (path.startsWith(EMBED_ROUTE)) {
       // Only OpenPaper's own pages frame these (and the CSP says so too).
       if (!h.policy.notCrossSite(req)) return sendText(res, 403, 'Forbidden');
-      const [fileId, nodeId] = path.slice(EMBED_ROUTE.length).split('/').map((p) => decodeURIComponent(p));
-      const html = fileId && nodeId ? await h.embedHtml(fileId, nodeId) : null;
+      const embed = parseEmbedPath(path);
+      const html = embed ? await h.embedHtml(embed.fileId, embed.nodeId) : null;
       if (html === null) return sendText(res, 404, 'Not found');
       res.writeHead(200, EMBED_HEADERS);
       return void res.end(embedDocument(html));
     }
-    if (path === '/local-asset') {
+    if (path === LOCAL_ASSET_ROUTE) {
       // Equivalent of paper-asset://: only images, never to other sites.
       if (!h.policy.notCrossSite(req)) return sendText(res, 403, 'Forbidden');
-      const target = assetUrlToPath(`paper-asset://${url.searchParams.get('path') ?? ''}`);
+      const target = assetUrlToPath(`${PAPER_ASSET_SCHEME}${url.searchParams.get('path') ?? ''}`);
       const mime = target ? IMAGE_MIME[extname(target).toLowerCase()] : undefined;
       if (!target || !mime) return sendText(res, 404, 'Not found');
       return sendFile(res, target, mime, 'no-store', MEDIA_HEADERS);
     }
 
     // --- Internal render documents (headless renderer) -------------------
-    if (path.startsWith('/__render/')) {
-      const html = h.renderDocument(path.slice('/__render/'.length));
+    if (path.startsWith(RENDER_ROUTE)) {
+      const html = h.renderDocument(path.slice(RENDER_ROUTE.length));
       if (html === null) return sendText(res, 404, 'Not found');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': RENDER_CSP });
       return void res.end(html);

@@ -1,8 +1,16 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { displayName, primaryImageUrl, readerOf, resolveTokenValue, subtreeOf, type NodeRecord } from '@openpaper/core';
-import { doc, layoutFor, nodeNotFoundLong, pageIdOfNodeIn, record, ToolError, type Call, type HandlerResult } from './context.ts';
+import {
+  displayName,
+  type NodeRecord,
+  pageIdOfNode,
+  primaryImageUrl,
+  readerOf,
+  resolveTokenValue,
+  subtreeOf,
+} from '@openpaper/core';
+import { doc, layoutFor, nodeNotFoundLong, record, ToolError, type Call, type HandlerResult } from './context.ts';
 
 interface ExportEntry {
   format: 'avif' | 'jpg' | 'mp4' | 'pdf' | 'png' | 'svg' | 'webm' | 'webp';
@@ -142,7 +150,7 @@ export async function exportCombinedPdf(call: Call): Promise<HandlerResult> {
     nodes.push(n);
   }
   record(call, ids, 'read');
-  const layout = await layoutFor(call, pageIdOfNodeIn(d, nodes[0]!));
+  const layout = await layoutFor(call, pageIdOfNode(readerOf(d), nodes[0]!.id));
   const boxes = nodes
     .map((n) => ({ n, b: layout?.[n.id] }))
     .filter((x) => !x.b || (x.b.width > 0 && x.b.height > 0))
