@@ -1,9 +1,7 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { LayoutMap, NodeRecord, PaperDocument } from '@openpaper/core';
 import type { AssetResolver } from '../assets.ts';
 import type { FontService } from '../fonts/fonts.ts';
-import type { ActorRef, DocumentHub, LiveDocument } from '../hub.ts';
-import type { McpSession } from '../mcp/http.ts';
+import type { DocumentHub } from '../hub.ts';
 import type { MediaStore } from '../media.ts';
 import type { OpenPaperPaths } from '../paths.ts';
 import type { ActivityKind, PresenceService } from '../presence.ts';
@@ -12,8 +10,8 @@ import type { FileStore } from '../storage.ts';
 import type { ViewRegistry } from '../views.ts';
 import type { ImageGenService } from '../images.ts';
 import type { TailwindService } from '../tailwind.ts';
-import type { ToolDefinition } from './definitions.ts';
-import { firstPageId } from '@openpaper/core';
+import { ToolError, type Call, type FileCall } from './tool.ts';
+import { editorHash, firstPageId } from '@openpaper/core';
 
 /** Services available to tool handlers. */
 export interface ToolEnv {
@@ -34,35 +32,9 @@ export interface ToolEnv {
   resourcesChanged(): void;
 }
 
-/** User-facing failure: becomes an `isError` text result (with the file header). */
-export class ToolError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ToolError';
-  }
-}
-
-export type HandlerResult = { data: unknown } | { error: string } | { content: CallToolResult['content']; isError?: boolean };
-
-export interface Call {
-  env: ToolEnv;
-  session: McpSession;
-  actor: ActorRef;
-  def: ToolDefinition;
-  /** Validated arguments. */
-  args: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  /** Present for file-scoped tools. */
-  live: LiveDocument | null;
-}
-
-export function doc(call: Call): PaperDocument {
-  if (!call.live) throw new ToolError('Open an OpenPaper file to use this tool.');
-  return call.live.doc;
-}
-
 /** The page the user is viewing in this file (falls back to the first page). */
-export function activePageId(call: Call): string {
-  const d = doc(call);
+export function activePageId(call: FileCall): string {
+  const d = call.live.doc;
   const viewed = call.env.views.viewFor(d.id)?.pageId;
   if (viewed && d.pages[viewed]) return viewed;
   const first = firstPageId(d);
@@ -71,8 +43,8 @@ export function activePageId(call: Call): string {
 }
 
 /** Resolve an explicit or default page id, with Paper's error messages. */
-export function resolvePageId(call: Call, pageId: string | undefined): string {
-  const d = doc(call);
+export function resolvePageId(call: FileCall, pageId: string | undefined): string {
+  const d = call.live.doc;
   const id = pageId ?? activePageId(call);
   const item = d.pageList.find((p) => p.id === id);
   if (item?.type === 'divider') {
@@ -85,8 +57,8 @@ export function resolvePageId(call: Call, pageId: string | undefined): string {
 }
 
 /** Measured layout for a page (null when nothing can render it). */
-export async function layoutFor(call: Call, pageId: string | null): Promise<LayoutMap | null> {
-  if (!pageId || !call.live) return null;
+export async function layoutFor(call: FileCall, pageId: string | null): Promise<LayoutMap | null> {
+  if (!pageId) return null;
   try {
     return await call.env.render.measurePage(call.live.doc, call.live.version, pageId);
   } catch {
@@ -94,21 +66,20 @@ export async function layoutFor(call: Call, pageId: string | null): Promise<Layo
   }
 }
 
-export function record(call: Call, nodeIds: string[], kind: ActivityKind) {
-  if (!call.live) return;
-  call.env.presence.record(call.session, call.live.id, nodeIds, kind, call.def.name);
+export function record(call: FileCall, nodeIds: string[], kind: ActivityKind) {
+  call.env.presence.record(call.session, call.live.id, nodeIds, kind, call.tool.name);
 }
 
 export function nodeNotFoundLong(id: string, hint = 'Use get_tree_summary or get_children to discover valid node IDs.'): string {
   return `Node not found: "${id}". The node may have been deleted, the ID is incorrect, or it exists in a different file. ${hint}`;
 }
 
-export function requireNode(call: Call, id: string, message = nodeNotFoundLong(id)): NodeRecord {
-  const node = doc(call).nodes[id];
+export function requireNode(call: FileCall, id: string, message = nodeNotFoundLong(id)): NodeRecord {
+  const node = call.live.doc.nodes[id];
   if (!node) throw new ToolError(message);
   return node;
 }
 
 export function editorUrl(call: Call, fileId: string, pageId?: string | null): string {
-  return `${call.env.baseUrl()}/#/file/${fileId}${pageId ? `/${pageId}` : ''}`;
+  return `${call.env.baseUrl()}/${editorHash({ name: 'file', fileId, pageId: pageId ?? undefined })}`;
 }

@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { primaryImageUrl, readerOf, subtreeText, type NodeRecord } from '@openpaper/core';
-import type { ActorRef, DocumentHub } from './hub.ts';
+import type { ActorRef, DocumentHub, LiveDocument } from './hub.ts';
 import type { MediaStore } from './media.ts';
-import { imageGenerationGuide } from './tools/guides.ts';
-import type { Call } from './tools/context.ts';
 
 export const MAX_GENERATIONS_PER_CALL = 10;
 
@@ -128,14 +126,9 @@ export class ImageGenService {
     return MODELS.map((m) => ({ id: m.id, label: m.label, kind: m.kind, configured: configured(m.provider) }));
   }
 
-  guide(): string {
-    return imageGenerationGuide(this.models(), MAX_GENERATIONS_PER_CALL);
-  }
-
-  /** Validate and start generations; returns a note for the tool result (or undefined). */
-  async startAll(call: Call, gens: Array<{ nodeId: string; url: string }>): Promise<string | undefined> {
-    if (!gens.length || !call.live) return undefined;
-    const live = call.live;
+  /** Validate and start generations in a file; returns a note for the tool result (or undefined). */
+  async startAll(live: LiveDocument, gens: Array<{ nodeId: string; url: string }>): Promise<string | undefined> {
+    if (!gens.length) return undefined;
     const notes: string[] = [];
     const fail = (nodeId: string, url: string, error: string) =>
       live.transact(SYSTEM, 'Image generation', (tx) => {

@@ -13,9 +13,9 @@ import {
   type ViewState,
 } from '@openpaper/core';
 import type { McpSession } from '../mcp/http.ts';
-import { mcpToolList } from '../tools/definitions.ts';
+import { mcpToolList, summarize } from '../tools/definitions.ts';
 import { MAIN_GUIDE, SERVER_INSTRUCTIONS } from '../tools/guides.ts';
-import { summarize, type ToolRuntime } from '../tools/runtime.ts';
+import type { ToolRuntime } from '../tools/runtime.ts';
 import { AGY_NOT_ALLOWED, runAgy, type AgyHost } from './agy.ts';
 import { runClaudeCode, type ClaudeCodeHost } from './claude-code.ts';
 import type { CliHost } from './cli.ts';

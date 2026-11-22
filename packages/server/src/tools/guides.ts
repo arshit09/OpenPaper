@@ -2,7 +2,10 @@
  * Guides served by `get_guide`. Topic ids match Paper's so existing prompts work;
  * the text is OpenPaper's own.
  */
-import { shaderGuide } from './shader-tools.ts';
+import { SHADER_DEFAULT_SIZE, SHADERS, shaderPresetProps, shaderPresets, type ShaderDef, type ShaderParam } from '@openpaper/core';
+import { MAX_GENERATIONS_PER_CALL } from '../images.ts';
+import type { ToolEnv } from './context.ts';
+
 
 export const SERVER_INSTRUCTIONS = `OpenPaper is an open-source design tool for user interfaces. The user works on an infinite 2D canvas where every design is real HTML and CSS.
 These tools let you act as a skilled product and web designer: read the user's file, see what they are doing, and write HTML back into the design as editable layers. The user watches your work appear live.
@@ -255,7 +258,7 @@ Instance ids such as "I700:1100;2000:1000" contain several segments separated by
 
 Build the design incrementally, exactly as you would a new design: create the artboard, then write one section at a time and screenshot as you go.`;
 
-export function imageGenerationGuide(models: Array<{ id: string; label: string; kind: 'text-to-image' | 'image-to-image'; configured: boolean }>, maxPerCall: number): string {
+function imageGenerationGuide(models: Array<{ id: string; label: string; kind: 'text-to-image' | 'image-to-image'; configured: boolean }>, maxPerCall: number): string {
   const list = (kind: string) =>
     models
       .filter((m) => m.kind === kind)
@@ -307,26 +310,110 @@ To iterate on a generated image, create a new one that passes the original as \`
 A bad paper-gen URL doesn't make the tool call fail: the layer is created anyway (showing an error placeholder when generation can't begin) and the response carries a note explaining what went wrong. Correct the URL and write the layer again.`;
 }
 
-export interface GuideTopic {
-  topic: string;
-  content: () => string;
-}
-
-export function guideContent(topic: string, imageGuide: () => string): string | null {
-  switch (topic) {
-    case 'paper-mcp-instructions':
-      return MAIN_GUIDE;
-    case 'mobile-status-bar':
-      return STATUS_BAR_GUIDE;
-    case 'figma-import':
-      return FIGMA_GUIDE;
-    case 'image-generation':
-      return imageGuide();
-    case 'shaders':
-      return shaderGuide();
-    case 'animation':
-      return ANIMATION_GUIDE;
-    default:
-      return null;
+function describeParam(p: ShaderParam): string {
+  switch (p.kind) {
+    case 'number': {
+      const unit = p.format === 'degrees' ? '°' : '';
+      return `${p.name} (${p.min}–${p.max}${unit})`;
+    }
+    case 'enum':
+      return `${p.name} (${p.options.join(' | ')})`;
+    case 'boolean':
+      return `${p.name} (true | false)`;
+    case 'color':
+      return `${p.name} (color)`;
+    case 'colors':
+      return `colors (list of up to ${p.max})`;
+    case 'image':
+      return 'image (URL or paper-asset:// path)';
   }
 }
+
+function describeShader(s: ShaderDef): string {
+  const { props, background } = shaderPresetProps(s);
+  const defaults = Object.entries(props)
+    .filter(([k]) => k !== 'frame')
+    .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(' ') : v}`)
+    .join(', ');
+  return [
+    `#### ${s.name} — ${s.label}${s.animated ? ' (animated)' : ''}`,
+    s.description,
+    `- Params: ${s.params.map(describeParam).join(', ')}`,
+    `- Defaults: ${defaults}${background ? `; background ${background}` : ''}`,
+    `- Presets: ${shaderPresets(s)
+      .map((p) => p.name)
+      .join(', ')}`,
+  ].join('\n');
+}
+
+function shaderGuide(): string {
+  const section = (category: ShaderDef['category'], title: string) =>
+    `### ${title}\n\n${SHADERS.filter((s) => s.category === category).map(describeShader).join('\n\n')}`;
+  return `## Shader layers (OpenPaper extension)
+
+Shader layers are GPU effects — mesh gradients, grain, dithering, noise, glows, image filters — rendered live on the canvas with @paper-design/shaders. Each is a leaf layer (it cannot contain children) whose box (size, radius, opacity, borders, background) is ordinary CSS.
+
+### Creating
+
+Use the \`<x-shader>\` tag in write_html:
+
+\`\`\`html
+<x-shader type="MeshGradient" layer-name="Hero glow" colors="#0b1d51 #725ac1 #f6bd60" distortion="0.9" speed="0.4" style="width: 1440px; height: 900px"></x-shader>
+\`\`\`
+
+- \`type\`: an effect name from the list below (MeshGradient, mesh-gradient and "Mesh Gradient" all work).
+- \`preset="Name"\`: start from one of the effect's presets instead of the defaults.
+- Every parameter is an attribute; colour lists are space-separated. Omitted parameters keep their defaults.
+- Without width/height the layer is ${SHADER_DEFAULT_SIZE.width}×${SHADER_DEFAULT_SIZE.height}px. The layer's background colour shows through transparent parts of the effect; presets with a background set it for you.
+- To put content on top of a shader, make the shader an absolutely positioned child (\`position: absolute; inset: 0\`) of the Frame that holds the content, as its first child.
+- Image filters take \`image="https://…"\` (or paper-asset://); without one they show a sample picture. Heatmap, Liquid Metal and Gem Smoke use \`image\` as the logo shape.
+
+### Reading and editing
+
+- get_node_info returns \`shader: { type, props }\` for shader layers.
+- update_shader changes params (\`null\` removes one) and applies presets. Use update_styles for size, radius, opacity and background.
+- get_jsx exports a \`@paper-design/shaders-react\` component with the same params.
+- Screenshots and exports show the effect at its stored frame; animated effects play on the canvas.
+
+### Guidance
+
+- Shaders are best as backgrounds, hero visuals, cards and accents. One strong shader per screen usually beats several.
+- Keep animated effects slow (speed 0.2–0.6) behind text, and check text contrast with get_screenshot.
+- Each shader uses a WebGL context; keep it to a handful per page.
+
+${section('effect', 'Effects')}
+
+${section('image', 'Image filters')}
+
+${section('logo', 'Logo animations')}
+`;
+}
+
+export interface Guide {
+  topic: string;
+  /** What the guide covers (listed in get_guide's description). */
+  description: string;
+  content(env: ToolEnv): string;
+}
+
+/** Guides served by get_guide, in the order its description lists them. */
+export const GUIDES: readonly Guide[] = [
+  { topic: 'paper-mcp-instructions', description: 'How to get the most out of the OpenPaper MCP tools (read this first)', content: () => MAIN_GUIDE },
+  { topic: 'mobile-status-bar', description: 'Ready-to-paste status bar markup for mobile artboards', content: () => STATUS_BAR_GUIDE },
+  { topic: 'figma-import', description: 'Workflow for bringing Figma designs into OpenPaper', content: () => FIGMA_GUIDE },
+  {
+    topic: 'image-generation',
+    description: 'Generating AI images inside write_html, update_styles and create_artboard with paper-gen:// URLs',
+    content: (env) => imageGenerationGuide(env.images.models(), MAX_GENERATIONS_PER_CALL),
+  },
+  {
+    topic: 'shaders',
+    description: "Shader layers (GPU effects: mesh gradients, grain, dithering, image filters…): the x-shader tag and every effect's parameters (OpenPaper extension)",
+    content: shaderGuide,
+  },
+  {
+    topic: 'animation',
+    description: 'Motion: CSS @keyframes animations, video, Lottie and scripted (JavaScript) embed layers, and checking them with screenshots (OpenPaper extension)',
+    content: () => ANIMATION_GUIDE,
+  },
+];

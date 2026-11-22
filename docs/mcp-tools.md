@@ -1,7 +1,7 @@
 # OpenPaper MCP tools
 
 OpenPaper exposes 40 tools, compatible with Paper's MCP server (same names, parameters and response shapes).
-Generated from `packages/server/src/tools/definitions.ts` — do not edit by hand.
+Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
 - **stdio:** `openpaper mcp` (starts OpenPaper in the background when needed)
