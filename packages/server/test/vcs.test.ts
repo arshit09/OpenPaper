@@ -213,7 +213,7 @@ describe('version control', () => {
     expect(back.status.branch).toBe('main');
     expect(hub.peek(fileId)!.doc.name).toBe('Landing');
     // Undo can't step across a branch switch.
-    expect(hub.peek(fileId)!.canUndo(user)).toBe(false);
+    expect(hub.peek(fileId)!.undo(user)).toBeNull();
   });
 
   it('loads the folder when it changes outside OpenPaper, e.g. a branch switch in a terminal', async () => {
@@ -258,7 +258,6 @@ describe('version control', () => {
     // A formatter in the code project, say: other spacing, same layers.
     await writeFile(page, JSON.stringify(JSON.parse(text)) + '\n');
     await vcs.status(fileId);
-    expect(hub.peek(fileId)!.canUndo(user)).toBe(true);
     expect(notices.length).toBe(count);
     expect(hub.peek(fileId)!.undo(user)).toBe('Recolor');
     expect((await vcs.status(fileId)).changes).toEqual([]);

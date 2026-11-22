@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  cleanSvgMarkup,
   type CommentThread,
   type CommentUser,
   countersFor,
   type DocCounters,
   type KeyframesRecord,
+  loadDocument,
   type NodeRecord,
   normalizeDocument,
   type PageListItem,
@@ -218,13 +218,11 @@ export function parseDesign(read: (path: string) => string | undefined, opts: { 
     for (const node of file.nodes ?? []) nodes[node.id] = node;
   }
   for (const node of manifest.unplacedNodes ?? []) nodes[node.id] = node;
-  // A folder can come from anyone's repository: its SVG is cleaned like imported SVG (as FileStore.load does).
-  for (const node of Object.values(nodes)) if (node.svg) node.svg = cleanSvgMarkup(node.svg);
   const tokensText = read(TOKENS);
   const tokens = tokensText ? (JSON.parse(tokensText) as { tokens?: TokenRecord[]; keyframes?: KeyframesRecord[] }) : {};
   const commentsText = read(COMMENTS);
   const comments = commentsText ? (JSON.parse(commentsText) as { threads?: CommentThread[]; users?: Record<string, CommentUser> }) : {};
-  return normalizeDocument({
+  return loadDocument({
     schemaVersion: (manifest.schemaVersion ?? SCHEMA_VERSION) as typeof SCHEMA_VERSION,
     id: manifest.id,
     name: manifest.name,
@@ -236,7 +234,7 @@ export function parseDesign(read: (path: string) => string | undefined, opts: { 
     tokens: tokens.tokens ?? [],
     keyframes: tokens.keyframes ?? [],
     comments: Object.fromEntries((comments.threads ?? []).map((t) => [t.id, t])),
-    ...(comments.users && Object.keys(comments.users).length ? { users: comments.users } : {}),
+    users: comments.users ?? {},
     counters: countersFor(nodes, pages),
   } satisfies PaperDocument);
 }

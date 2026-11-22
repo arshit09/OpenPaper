@@ -1,9 +1,9 @@
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  cleanSvgMarkup,
   cloneDocument,
   createDocument,
+  loadDocument,
   normalizeDocument,
   type PaperDocument,
   ulid,
@@ -106,11 +106,7 @@ export class FileStore {
 
   async load(id: string): Promise<PaperDocument> {
     const text = await readFile(this.filePath(id), 'utf8');
-    const doc = normalizeDocument(JSON.parse(text));
-    // Files can be edited by hand or come from anywhere: stored SVG is cleaned like imported SVG
-    // before the editor or a render puts it in a page.
-    for (const node of Object.values(doc.nodes)) if (node.svg) node.svg = cleanSvgMarkup(node.svg);
-    return doc;
+    return loadDocument(JSON.parse(text));
   }
 
   async save(doc: PaperDocument): Promise<void> {

@@ -68,7 +68,7 @@ describe('duplicate with placement (Alt-drag)', () => {
     expect(nodes.getNode(box)!.styles).toMatchObject({ left: '10px', top: '20px' });
     expect(live.undo(user)).toBe('Duplicate');
     expect(r.ids.every((id) => !live.doc.nodes[id])).toBe(true);
-    expect(live.canUndo(user)).toBe(false);
+    expect(live.undo(user)).toBeNull();
   });
 
   it('inserts a flex child copy at the dropped index', async () => {

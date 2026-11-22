@@ -38,7 +38,6 @@ describe('undo history', () => {
   it("lets a person's undo take back an agent's change, and redo it", () => {
     const { live, width, resize } = setup();
     resize(agent, 'a', '50px');
-    expect(live.canUndo(user)).toBe(true);
     expect(live.undo(user)).toBe('resize a');
     expect(width('a')).toBe('10px');
     expect(live.undo(user)).toBeNull();
@@ -63,7 +62,7 @@ describe('undo history', () => {
     expect(width('a')).toBe('20px');
     expect(live.undo(user)).toBe('resize a');
     expect(width('a')).toBe('10px');
-    expect(live.canUndo(user)).toBe(false);
+    expect(live.undo(user)).toBeNull();
     for (let i = 0; i < 4; i++) live.redo(user);
     expect([width('a'), width('b')]).toEqual(['30px', '50px']);
   });
@@ -96,9 +95,7 @@ describe('undo history', () => {
     const { live, width, resize } = setup();
     resize(user, 'a', '20px');
     live.undo(user);
-    expect(live.canRedo(user)).toBe(true);
     resize(agent, 'b', '30px');
-    expect(live.canRedo(user)).toBe(false);
     expect(live.redo(user)).toBeNull();
     expect(width('a')).toBe('10px');
   });
@@ -106,7 +103,6 @@ describe('undo history', () => {
   it('does not record changes marked not undoable', () => {
     const { live } = setup();
     live.transact(agent, 'progress', (tx) => tx.setName('Renamed'), { undoable: false });
-    expect(live.canUndo(user)).toBe(false);
     expect(live.undo(user)).toBeNull();
   });
 

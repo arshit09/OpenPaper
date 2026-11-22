@@ -1,4 +1,4 @@
-import type { Patch } from '../model/transaction.ts';
+import type { Patch } from '../model/patch.ts';
 import type { LayoutMap, PaperDocument } from '../model/types.ts';
 
 /**

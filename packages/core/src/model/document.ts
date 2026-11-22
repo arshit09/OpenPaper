@@ -21,13 +21,13 @@ export function newPageRecord(id: string, name: string, icon: string | null = nu
 }
 
 /** A brand-new document with a single empty page. */
-export function createDocument(opts: { id?: string; name?: string; now?: string } = {}): PaperDocument {
-  const now = opts.now ?? new Date().toISOString();
+export function createDocument(opts: { name?: string } = {}): PaperDocument {
+  const now = new Date().toISOString();
   const page = newPageRecord(formatPageId(1), 'Page 1');
   const root = pageRootNode(page.id);
   return {
     schemaVersion: SCHEMA_VERSION,
-    id: opts.id ?? ulid(),
+    id: ulid(),
     name: opts.name?.trim() || 'Untitled',
     createdAt: now,
     updatedAt: now,
@@ -37,15 +37,16 @@ export function createDocument(opts: { id?: string; name?: string; now?: string 
     tokens: [],
     keyframes: [],
     comments: {},
+    users: {},
     counters: { nodes: 0, pages: 1 },
   };
 }
 
 /** Deep-copy a document under a new id/name (used by create_file with cloneFileId). */
-export function cloneDocument(doc: PaperDocument, opts: { id?: string; name?: string; now?: string } = {}): PaperDocument {
-  const now = opts.now ?? new Date().toISOString();
+export function cloneDocument(doc: PaperDocument, opts: { name?: string } = {}): PaperDocument {
+  const now = new Date().toISOString();
   const copy = JSON.parse(JSON.stringify(doc)) as PaperDocument;
-  copy.id = opts.id ?? ulid();
+  copy.id = ulid();
   copy.name = opts.name?.trim() || `${doc.name} (copy)`;
   copy.createdAt = now;
   copy.updatedAt = now;
@@ -62,6 +63,7 @@ export function normalizeDocument(raw: unknown): PaperDocument {
   doc.tokens ??= [];
   doc.keyframes ??= [];
   doc.comments ??= {};
+  doc.users ??= {};
   doc.counters ??= { nodes: Object.keys(doc.nodes).length, pages: Object.keys(doc.pages).length };
   for (const node of Object.values(doc.nodes)) {
     node.children ??= [];

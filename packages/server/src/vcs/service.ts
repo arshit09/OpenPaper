@@ -193,32 +193,6 @@ function friendly(error: unknown, branch?: string | null): Error {
 }
 
 /** Make `tx` hold `target`'s content, touching only records that differ. */
-function replaceContent(tx: Transaction, target: PaperDocument, withComments: boolean): void {
-  const base = tx.base;
-  // Top-level key order doesn't matter (the folder stores keys in its own order); nested values compare as written.
-  const same = (a: object | undefined, b: object) => {
-    if (a === b) return true;
-    if (!a) return false;
-    const ka = Object.keys(a).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
-    const kb = Object.keys(b).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
-    return ka.length === kb.length && ka.every((k) => JSON.stringify((a as Record<string, unknown>)[k]) === JSON.stringify((b as Record<string, unknown>)[k]));
-  };
-  const json = (v: unknown) => JSON.stringify(v);
-  for (const node of Object.values(target.nodes)) if (!same(base.nodes[node.id], node)) tx.putNode(node);
-  for (const id of Object.keys(base.nodes)) if (!target.nodes[id]) tx.removeNodeRecord(id);
-  for (const page of Object.values(target.pages)) if (!same(base.pages[page.id], page)) tx.putPage(page);
-  for (const id of Object.keys(base.pages)) if (!target.pages[id]) tx.removePage(id);
-  if (json(base.pageList) !== json(target.pageList)) tx.setPageList(target.pageList);
-  if (json(base.tokens) !== json(target.tokens)) tx.setTokens(target.tokens);
-  if (json(base.keyframes ?? []) !== json(target.keyframes ?? [])) tx.setKeyframes(target.keyframes ?? []);
-  if (base.name !== target.name) tx.setName(target.name);
-  tx.raiseCounters(target.counters);
-  if (!withComments) return;
-  for (const thread of Object.values(target.comments)) if (!same(base.comments[thread.id], thread)) tx.putThread(thread);
-  for (const id of Object.keys(base.comments)) if (!target.comments[id]) tx.removeThread(id);
-  for (const user of Object.values(target.users ?? {})) if (json(base.users?.[user.userId]) !== json(user)) tx.putUser(user);
-}
-
 interface Where {
   binding: Binding;
   dir: string;
@@ -457,7 +431,7 @@ export class VcsService {
   private replaceFromFolder(live: LiveDocument, doc: PaperDocument, label: string): void {
     // Cleared first: the change would otherwise be folded into every history entry, only to be thrown away.
     live.clearHistory();
-    live.transact(VCS_ACTOR, label, (tx) => replaceContent(tx, doc, true), { undoable: false });
+    live.transact(VCS_ACTOR, label, (tx) => tx.replaceWith(doc, { comments: true }), { undoable: false });
     live.clearHistory();
   }
 
@@ -689,7 +663,7 @@ export class VcsService {
   async restore(fileId: string, commit: string, actor: ActorRef, opts: { comments?: boolean; label?: string } = {}): Promise<VcsCommit> {
     const { doc, commit: info } = await this.snapshot(fileId, commit);
     const live = await this.opts.hub.get(fileId);
-    live.transact(actor, opts.label ?? `Restore version ${info.short}`, (tx) => replaceContent(tx, doc, !!opts.comments));
+    live.transact(actor, opts.label ?? `Restore version ${info.short}`, (tx) => tx.replaceWith(doc, { comments: !!opts.comments }));
     return info;
   }
 

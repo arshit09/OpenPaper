@@ -160,11 +160,11 @@ export interface PaperDocument {
   pages: Record<string, PageRecord>;
   nodes: Record<string, NodeRecord>;
   tokens: TokenRecord[];
-  /** `@keyframes` rules (absent in files written before animations were kept). */
-  keyframes?: KeyframesRecord[];
+  /** `@keyframes` rules. */
+  keyframes: KeyframesRecord[];
   comments: Record<string, CommentThread>;
   /** People who wrote comments in this file (display names for comment tools). */
-  users?: Record<string, CommentUser>;
+  users: Record<string, CommentUser>;
   /** Monotonic counters used to mint short, readable ids. */
   counters: DocCounters;
 }
@@ -172,7 +172,6 @@ export interface PaperDocument {
 export interface DocCounters {
   nodes: number;
   pages: number;
-  tokens?: number;
 }
 
 /** Axis-aligned box in canvas ("world") coordinates, as measured by a renderer. */
