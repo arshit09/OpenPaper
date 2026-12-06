@@ -142,41 +142,45 @@
       <h2>Terms of Use</h2>
       <p>OpenPaper is free, open-source software. By installing it you agree to these terms.</p>
       <h3>1. The license</h3>
-      <p>OpenPaper is released under the <a href="https://github.com/arshit09/OpenPaper/blob/main/LICENSE" target="_blank">MIT License</a>. You may use, copy, change and share it under that license.</p>
+      <p>OpenPaper is released under the <a href="https://github.com/arshit09/OpenPaper/blob/main/LICENSE" target="_blank">MIT License</a>. You may use, copy, change and share it under that license. Parts of it come from other projects and keep their own licenses, listed in the <a href="https://github.com/arshit09/OpenPaper/blob/main/THIRD_PARTY_NOTICES.md" target="_blank">third-party notices</a>. The voice input model, downloaded when you turn voice input on, is licensed CC BY 4.0.</p>
       <h3>2. No warranty</h3>
       <p>OpenPaper is provided "as is", without warranty of any kind. To the extent the law allows, its authors aren't liable for any claim, damage or loss that comes from using it. Keep backups of work that matters to you.</p>
       <h3>3. Your work is yours</h3>
-      <p>You own the designs you make. They are saved as files on your computer, and the authors of OpenPaper never receive them.</p>
+      <p>You own the designs you make. They are saved as files on your computer, or in Git repositories you choose, and the authors of OpenPaper never receive them.</p>
       <h3>4. Services you connect</h3>
-      <p>Some features use services you choose to connect, such as Anthropic, OpenAI, Google, Figma or Hugging Face. Their own terms apply when you use them, and any charges from them are yours.</p>
-      <h3>5. Using it responsibly</h3>
-      <p>Only use fonts, images and other content you have the right to use, and don't use OpenPaper to break the law or infringe anyone's rights.</p>
-      <h3>6. An independent project</h3>
-      <p>OpenPaper isn't affiliated with or endorsed by Paper, Figma, Anthropic, OpenAI or Google. Their names are trademarks of their owners and are used only to describe compatibility.</p>
-      <h3>7. Downloads and changes</h3>
-      <p>This installer downloads OpenPaper from the project's <a href="https://github.com/arshit09/OpenPaper/releases" target="_blank">GitHub releases</a>. These terms may change in later versions; each version comes with the terms that apply to it.</p>
+      <p>Some features use services and tools you choose to connect: model providers such as Anthropic, OpenAI and Google, coding agents such as Claude Code, Codex and Antigravity, and Figma, GitHub and Hugging Face. Their own terms apply when you use them, and any charges from them, such as model usage billed to your key or plan, are yours.</p>
+      <h3>5. Agents act for you</h3>
+      <p>The built-in agent, and agents you connect, can do what you can do in OpenPaper: change and archive designs, save versions, push them, and create repositories with your GitHub login. They work from your instructions, so check what they make before you rely on it or share it.</p>
+      <h3>6. Using it responsibly</h3>
+      <p>Only use fonts, images and other content you have the right to use, including what agents generate or fetch for you, and don't use OpenPaper to break the law or infringe anyone's rights.</p>
+      <h3>7. An independent project</h3>
+      <p>OpenPaper isn't affiliated with or endorsed by Paper, Figma, Anthropic, OpenAI, Google, GitHub, Microsoft or the makers of the agents it works with. Their names are trademarks of their owners and are used only to describe compatibility.</p>
+      <h3>8. Downloads, updates and changes</h3>
+      <p>This installer downloads OpenPaper from the project's <a href="https://github.com/arshit09/OpenPaper/releases" target="_blank">GitHub releases</a>. The app tells you when a new version is out and installs it only when you choose. These terms may change in later versions; each version comes with the terms that apply to it.</p>
     </template>
 
     <template id="privacy">
       <h2>Privacy Policy</h2>
       <p>Your files, your machine. OpenPaper has no accounts, no cloud sync, and no analytics or telemetry.</p>
       <h3>What stays on your computer</h3>
-      <p>Designs, images and settings live in one folder you control, <code>%USERPROFILE%\.openpaper</code>, and exports go to <code>Downloads\OpenPaper</code>. The local server only listens on 127.0.0.1 and refuses requests from other websites. API keys you add are stored in <code>config.json</code>, readable only by you, and never sent to the editor.</p>
+      <p>Designs, images and settings live in one folder you control, <code>%USERPROFILE%\.openpaper</code>, and exports go to <code>Downloads\OpenPaper</code>. The local server only listens on 127.0.0.1 and refuses requests from other websites. API keys you add are stored in <code>config.json</code>, readable only by you, and never sent to the editor. A design under version control lives in a Git repository of its own instead: in <code>Documents\OpenPaper</code> unless you pick a folder, or in a folder inside your code project.</p>
       <h3>What goes online, and when</h3>
       <ul>
-        <li><strong>GitHub</strong>, to check for a new version when OpenPaper opens and every six hours, and to download it when you update. It only reads the release's version file: GitHub sees your IP address and which version you have, nothing about your designs.</li>
-        <li><strong>Google Fonts</strong>, for the Google fonts your designs use.</li>
-        <li><strong>Anthropic</strong>, when you use the built-in design agent, with your key or your own Claude Code sign-in.</li>
-        <li><strong>OpenAI or Gemini</strong>, when an agent generates an image with your key.</li>
+        <li><strong>GitHub</strong>, to check for a new version when OpenPaper opens and every six hours, and to download it when you update. It only reads the release's version file: GitHub sees your IP address and which version you have, nothing about your designs. Also, when you use version control with GitHub, to list or create your repositories and to push and pull commits, with the GitHub login on your computer.</li>
+        <li><strong>Google Fonts</strong>, for the list of Google fonts, at most once a week, and the fonts your designs use.</li>
+        <li><strong>Anthropic</strong>, when the built-in design agent runs on your Anthropic key or your own Claude Code sign-in.</li>
+        <li><strong>OpenAI</strong>, when the built-in agent runs on your Codex sign-in, and when an agent generates an image with your OpenAI key.</li>
+        <li><strong>Google</strong>, when the built-in agent runs on your Antigravity sign-in, and when an agent generates an image with your Gemini key.</li>
         <li><strong>Figma</strong>, when you paste from Figma with a token set, to fetch its images.</li>
         <li><strong>Hugging Face</strong>, once, when you turn on voice input, to download the speech model. Your speech is transcribed on your computer.</li>
         <li><strong>Image hosts</strong>, when a design uses an image by its web address; it's downloaded once into your media folder.</li>
+        <li><strong>Embedded pages</strong>, when a design has an embed layer: whatever page or library it loads, as any browser would. Embeds run sandboxed, away from your files.</li>
         <li><strong>Your live sites</strong>, through a local proxy, when you open one.</li>
       </ul>
       <h3>Agents</h3>
-      <p>External agents such as Claude Code talk to OpenPaper on your machine. What they send to their own model provider is governed by that agent and its provider.</p>
+      <p>The built-in agent sends your prompt, and what it reads of the design, screenshots included, to the provider it runs on. External agents such as Claude Code talk to OpenPaper on your machine; what they send to their own model provider is governed by that agent and its provider. Connecting an agent adds OpenPaper to that agent's settings file, and Disconnect takes it back out.</p>
       <h3>This installer</h3>
-      <p>It downloads OpenPaper from GitHub, which sees your IP address as with any download (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" target="_blank">GitHub's privacy statement</a> applies). It sends nothing else anywhere.</p>
+      <p>It downloads OpenPaper from GitHub, which sees your IP address as with any download (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement" target="_blank">GitHub's privacy statement</a> applies). If Windows lacks WebView2, which OpenPaper needs to show its window, it asks before downloading Microsoft's installer for it. It sends nothing else anywhere.</p>
     </template>
 
     <script src="app.js"></script>

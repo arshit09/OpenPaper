@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <title>Privacy & data · OpenPaper</title>
-    <meta name="description" content="OpenPaper is local-first: files are plain JSON on your machine, the server listens on 127.0.0.1 only, keys stay on disk, and nothing goes online unless you use a feature that needs it." />
+    <meta name="description" content="OpenPaper is local-first: files are plain JSON on your machine, the server listens on 127.0.0.1 only, keys stay on disk, and there are no accounts or analytics. Here’s what goes online, and when." />
     <meta property="og:title" content="Privacy & data · OpenPaper" />
-    <meta property="og:description" content="OpenPaper is local-first: files are plain JSON on your machine, the server listens on 127.0.0.1 only, keys stay on disk, and nothing goes online unless you use a feature that needs it." />
+    <meta property="og:description" content="OpenPaper is local-first: files are plain JSON on your machine, the server listens on 127.0.0.1 only, keys stay on disk, and there are no accounts or analytics. Here’s what goes online, and when." />
     <meta property="og:image" content="assets/brand/openpaper-app-icon-1024.png" />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="assets/brand/favicon.ico" sizes="any" />
@@ -188,7 +188,7 @@
           <div>
             <nav class="crumbs reveal" aria-label="Breadcrumb"><a href="explore.html">Explore</a><svg class="i"><use href="#i-chevron-right" /></svg>Privacy &amp; data</nav>
             <h1 class="h1 reveal">Your files, <em class="s">your machine.</em></h1>
-            <p class="lede reveal">No accounts, no teams, no quotas, no cloud sync. Every file is plain JSON you can read, diff and back up.</p>
+            <p class="lede reveal">No accounts, no cloud sync, no analytics or telemetry. Every file is plain JSON you can read, diff and back up. Last updated December 6, 2026.</p>
           </div>
           <div class="ill ill-local reveal" aria-hidden="true">
             <span class="lc-chip"><svg class="i"><use href="#i-lock" /></svg>127.0.0.1</span>
@@ -224,6 +224,7 @@
             <div class="row-copy reveal">
               <h2 class="h3">One folder. Plain files.</h2>
               <p>Designs, images and settings live in one folder you control. Move it with <code>OPENPAPER_HOME</code>, and send exports elsewhere with <code>OPENPAPER_EXPORT_DIR</code>.</p>
+              <p>A design under <a href="versions.html">version control</a> lives in a Git repository of its own instead: in <code>Documents/OpenPaper</code> unless you pick a folder, or in a folder inside your code project.</p>
             </div>
           </div>
         </div>
@@ -234,7 +235,7 @@
           <div class="facts reveal">
             <div class="fact"><span class="icon-chip"><svg class="i"><use href="#i-server" /></svg></span><h3>Localhost only</h3><p>The server listens on 127.0.0.1 and refuses requests from other web origins.</p></div>
             <div class="fact"><span class="icon-chip"><svg class="i"><use href="#i-key-round" /></svg></span><h3>Keys stay on disk</h3><p>Stored owner-only in <code>config.json</code>, never sent to the editor.</p></div>
-            <div class="fact"><span class="icon-chip"><svg class="i"><use href="#i-users" /></svg></span><h3>No account</h3><p>Nothing to sign up for, nothing to sign in to.</p></div>
+            <div class="fact"><span class="icon-chip"><svg class="i"><use href="#i-users" /></svg></span><h3>No account, no telemetry</h3><p>Nothing to sign up for, and nothing reports how you use it.</p></div>
             <div class="fact"><span class="icon-chip"><svg class="i"><use href="#i-scale-3d" /></svg></span><h3>MIT licensed</h3><p>Read the code, fork it, ship it.</p></div>
           </div>
         </div>
@@ -244,21 +245,34 @@
         <div class="wrap">
           <div class="block-head reveal">
             <h2 class="h3">What goes online, and when.</h2>
-            <p>Only the features you use, with the keys you add.</p>
+            <p>Two things happen by themselves: fetching the Google Fonts list and, in the Windows app, checking for updates. Everything else waits for a feature you use, with the keys and sign-ins you add.</p>
           </div>
           <div class="ref reveal">
             <dl>
-              <div><dt>Google Fonts</dt><dd>Fetched for the Google fonts your designs use.</dd></div>
-              <div><dt>Anthropic</dt><dd>When you use the built-in design agent, with your key or through your own Claude Code sign-in.</dd></div>
-              <div><dt>OpenAI or Gemini</dt><dd>When an agent generates an image, with your key.</dd></div>
+              <div><dt>Google Fonts</dt><dd>The list of Google fonts, at most once a week, and the fonts your designs use.</dd></div>
+              <div><dt>Anthropic</dt><dd>When the built-in design agent runs on your Anthropic key or your own Claude Code sign-in.</dd></div>
+              <div><dt>OpenAI</dt><dd>When the built-in agent runs on your Codex sign-in (ChatGPT or an OpenAI key), and when an agent generates an image with your OpenAI key.</dd></div>
+              <div><dt>Google</dt><dd>When the built-in agent runs on your Antigravity sign-in, and when an agent generates an image with your Gemini key.</dd></div>
               <div><dt>Figma</dt><dd>When you paste from Figma with a token set, to fetch the images.</dd></div>
               <div><dt>Hugging Face</dt><dd>Once, when you turn on voice input, to download the speech model (661 MB). Your speech is transcribed on your computer.</dd></div>
               <div><dt>Image hosts</dt><dd>When a design or a paste uses an image by its web address, it’s downloaded once into your media folder.</dd></div>
+              <div><dt>Embedded pages</dt><dd>When a design has an embed layer, whatever page or library it loads, as any browser would. Embeds run sandboxed, away from your files.</dd></div>
               <div><dt>Your live sites</dt><dd>When you open one, through a local proxy, to the dev server address you entered.</dd></div>
-              <div><dt>GitHub</dt><dd>When the Windows installer downloads OpenPaper from the project’s releases; when the Windows app checks for a new version (when it opens and every six hours, reading the release’s version file, so GitHub sees your IP address and which version you have) and downloads one you choose to install; and when you use version control with GitHub: to list or create your repositories and to push and pull commits, with the GitHub login on your computer.</dd></div>
+              <div><dt>GitHub</dt><dd>When the Windows installer or the CLI’s install line downloads OpenPaper from the project’s releases; when the Windows app checks for a new version (when it opens and every six hours, reading the release’s version file, so GitHub sees your IP address and which version you have) and downloads one you choose to install; and when you use version control with GitHub: to list or create your repositories and to push and pull commits, with the GitHub login on your computer.</dd></div>
+              <div><dt>Node.js and npm</dt><dd>When the CLI’s install line runs: it downloads a Node.js runtime from nodejs.org and the voice input engine (about 35 MB) from the npm registry, each checked against its SHA-256.</dd></div>
+              <div><dt>Microsoft</dt><dd>Only if Windows lacks WebView2, which the app needs to show its window: the installer asks, then downloads Microsoft’s installer for it.</dd></div>
             </dl>
           </div>
-          <p class="callout reveal"><svg class="i"><use href="#i-wifi-off" /></svg><span>External agents like Claude Code talk to OpenPaper over MCP on your machine. What they send to their own model provider is up to them.</span></p>
+          <p class="callout reveal"><svg class="i"><use href="#i-bot" /></svg><span>The built-in agent sends your prompt, and what it reads of the design, screenshots included, to the provider it runs on. External agents like Claude Code talk to OpenPaper over MCP on your machine; what they send to their own provider is up to them. Connecting an agent adds OpenPaper to that agent’s settings file, and Disconnect takes it back out.</span></p>
+        </div>
+      </section>
+
+      <section class="block block-alt">
+        <div class="wrap">
+          <div class="block-head reveal">
+            <h2 class="h3">This website.</h2>
+            <p>No cookies, accounts or analytics scripts. Cloudflare serves the pages and, like any web host, sees your IP address. The pages load their fonts from Google Fonts and ask GitHub’s API for the latest release, and for the release notes on the Changelog. Your light or dark choice stays in your browser.</p>
+          </div>
         </div>
       </section>
 

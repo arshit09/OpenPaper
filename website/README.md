@@ -60,6 +60,10 @@ website/
 - **Illustrations** are HTML and CSS in `illustrations.css`, sized in container units, so they scale with any card.
   Each one's resting state is its finished frame, which is what visitors with reduced motion see.
 - When the editor UI changes, update the replica in `index.html` (`.mock`).
+- **Terms and privacy** have twins in the Windows installer (`apps/desktop/installer/ui/index.html`, the `#terms` and
+  `#privacy` templates), so change both together. Keep them current: when a change adds a place OpenPaper goes online,
+  stores files somewhere new, changes what agents can do, or adds an install path, update all four and the
+  "Last updated" dates on the two pages.
 - **Download buttons** all go to `download.html`. Its head script picks the platform before the first paint
   (`html[data-os]`), and CSS shows that panel. The links and install lines use `releases/latest/download/`, and the
   `[data-release]` badges ask GitHub's API for the latest tag once per visit, so a new release needs no site change.

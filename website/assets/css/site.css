@@ -2681,6 +2681,9 @@ a:hover .link-arrow .i {
   line-height: 1.6;
   text-wrap: pretty;
 }
+.row-copy > p + p {
+  margin-top: 12px;
+}
 .icon-list {
   display: grid;
   gap: 14px;
