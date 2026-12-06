@@ -20,7 +20,9 @@ export function ToolAccessToggle({ className }: { className?: string }) {
   const config = useEditor((s) => s.agentConfig);
   if (!config) return null;
   const cliOk = CLI_RUNNERS.includes(config.runner);
-  const via = cliOk ? config.via : 'mcp';
+  // Anything but 'cli' counts as MCP, the server's default, so one option always shows as chosen: a server older
+  // than this toggle sends no `via` at all.
+  const via: AgentToolAccess = cliOk && config.via === 'cli' ? 'cli' : 'mcp';
   return (
     <div role="radiogroup" aria-label="How the agent uses the design tools" className={`op-via-toggle${className ? ` ${className}` : ''}`}>
       {OPTIONS.map((o) => {
@@ -40,7 +42,7 @@ export function ToolAccessToggle({ className }: { className?: string }) {
                 : o.title
             }
             onClick={() => {
-              if (!unavailable && o.via !== config.via) void setAgentConfig({ via: o.via }).catch(() => {});
+              if (!unavailable && o.via !== (config.via ?? 'mcp')) void setAgentConfig({ via: o.via }).catch(() => {});
             }}
           >
             {o.label}
