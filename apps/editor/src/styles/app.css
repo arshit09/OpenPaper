@@ -1975,18 +1975,7 @@ a.op-vc-repo:hover {
   outline: 2px solid var(--op-accent);
   outline-offset: 1px;
 }
-/* The button with the chip that picks who answers (ui/RunnerPicker.tsx). */
-.op-point-cluster {
-  position: absolute;
-  z-index: 42;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  pointer-events: auto;
-}
-.op-point-cluster > .op-point-btn {
-  position: static;
-}
+/* The chip that picks who answers (ui/RunnerPicker.tsx). */
 .op-runner-chip {
   display: inline-flex;
   align-items: center;
@@ -2006,10 +1995,6 @@ a.op-vc-repo:hover {
   transition:
     border-color var(--op-fast) ease,
     color var(--op-fast) ease;
-}
-.op-point-cluster > .op-runner-chip {
-  box-shadow: var(--op-shadow);
-  animation: op-point-in 0.16s var(--op-ease-out) both;
 }
 .op-runner-chip:hover,
 .op-runner-chip.open {
@@ -2500,7 +2485,6 @@ textarea.op-input.op-point-input:focus {
   }
   .op-point-btn,
   .op-point-prompt,
-  .op-point-cluster > .op-runner-chip,
   .op-runner-menu,
   .op-dock-chip,
   .op-voice-panel {

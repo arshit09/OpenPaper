@@ -42,7 +42,7 @@ function place(rect: PromptRect, bounds: { width: number; height: number }, w: n
 /**
  * Ask the agent about exactly the thing the user pointed at: a button with the agent mark beside it that
  * opens a small prompt (type or speak). After sending it shows the agent's progress and reply in place.
- * With `picker`, a tiny chip beside the button (and in the prompt) picks who answers: Claude Code, Codex or agy.
+ * With `picker`, a tiny chip in the prompt picks who answers: Claude Code, Codex or agy.
  */
 export function PointPrompt({
   rect,
@@ -70,7 +70,7 @@ export function PointPrompt({
   focusKey?: unknown;
   /** Hidden for now (mid-drag) but kept, with its draft and progress. */
   hidden?: boolean;
-  /** Show the chip that picks which coding agent answers. */
+  /** Show, in the open prompt, the chip that picks which coding agent answers. */
   picker?: boolean;
   onOpenChange: (open: boolean) => void;
   /** Whether there's unsent text (the owner keeps the prompt open across target changes then). */
@@ -83,7 +83,7 @@ export function PointPrompt({
   const [voice, setVoice] = useState<VoicePhase>('idle');
   /** Index into the chat where this prompt's last message starts (its progress and reply follow it). */
   const [sentAt, setSentAt] = useState<number | null>(null);
-  /** Measured size: the button (and chip) while closed, the prompt while open. */
+  /** Measured size of the open prompt (the closed button is always BUTTON square). */
   const [size, setSize] = useState({ width: BUTTON, height: BUTTON });
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -143,19 +143,20 @@ export function PointPrompt({
     }
   };
 
-  const pos = place(rect, bounds, open ? WIDTH : size.width, open ? size.height : BUTTON);
+  const pos = place(rect, bounds, open ? WIDTH : BUTTON, open ? size.height : BUTTON);
   /** Who answers, when the user can pick. */
   const who = picker && runner ? RUNNER_NAMES[runner].short : null;
   const shortLabel = label.length > 28 ? `${label.slice(0, 27)}…` : label;
   // Layer names get quotes; labels that quote their own text ("“Get started” link") don't.
   const named = /[“"<]/.test(shortLabel) ? shortLabel : `“${shortLabel}”`;
 
+  // Closed, it's only the button: the picker waits in the prompt it opens.
   if (!open) {
-    const button = (
+    return (
       <button
         data-op-overlay-ui
         className={`op-point-btn${working ? ' working' : ''}`}
-        style={picker ? undefined : { left: pos.left, top: pos.top, ...(hidden ? HIDDEN : {}) }}
+        style={{ left: pos.left, top: pos.top, ...(hidden ? HIDDEN : {}) }}
         title={`Ask ${who ?? 'the agent'} ${who ? 'about' : 'to change'} ${label}${shortcut ? ` (${shortcut})` : ''}`}
         aria-label={`Ask ${who ?? 'the agent'} ${who ? 'about' : 'to change'} ${label}`}
         onPointerDown={(e) => e.stopPropagation()}
@@ -163,19 +164,6 @@ export function PointPrompt({
       >
         {working ? <Loader2 size={15} className="op-spin" /> : <AgentMark size={16} />}
       </button>
-    );
-    if (!picker) return button;
-    return (
-      <div
-        ref={root}
-        data-op-overlay-ui
-        className="op-point-cluster"
-        style={{ left: pos.left, top: pos.top, ...(hidden ? HIDDEN : {}) }}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        {button}
-        <RunnerPicker />
-      </div>
     );
   }
 
