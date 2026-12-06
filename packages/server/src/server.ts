@@ -168,6 +168,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     claudeCode: { mcpUrl: `${url}${MCP_PATH}`, dir: join(paths.home, 'claude-code') },
     codex: { mcpUrl: `${url}${MCP_PATH}`, dir: join(paths.home, 'codex') },
     agy: { mcpUrl: `${url}${MCP_PATH}`, dir: join(paths.home, 'agy') },
+    // The agent's `openpaper` runs this server's own CLI (the script `openpaper serve` was started from).
+    cli: { paths, port, launch: [process.execPath, ...process.execArgv, process.argv[1]!], dir: join(paths.home, 'agent-cli') },
   });
   const speech = new SpeechService({ dir: join(paths.home, 'models'), onStatus: (status) => views.broadcast(null, { t: 'speech', status }) });
   const vcs = new VcsService({

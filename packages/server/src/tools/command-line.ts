@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -546,6 +546,167 @@ export function unknownCommandMessage(name: string): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Whole command lines (from an agent)
+
+/**
+ * Split a command line the way a POSIX shell would: words, '…' and "…" quotes, backslash escapes and line
+ * continuations, plus one heredoc (`<<'EOF'` … `EOF`), whose body becomes standard input. Anything that would
+ * run more than one program or touch files (pipes, redirects, ;, &&, substitutions) is refused.
+ *
+ * `shell`: the line is about to run in a real shell (Claude Code's Bash), so whatever the shell would expand is
+ * refused as well: variables and `$'…'` (outside single quotes), file name patterns, and a heredoc whose delimiter
+ * isn't quoted. What is left runs exactly as split here.
+ *
+ * Self-contained, with no references outside itself: Claude Code's hook runs this function's own source.
+ */
+export function splitCommandLine(text: string, shell = false): { argv: string[]; stdin?: string } | { error: string } {
+  const ONE_COMMAND = "Run one openpaper command at a time: pipes, redirects, ; and && aren't available here.";
+  const NO_SUBSTITUTION = "Command substitution ($(…) and backticks) isn't available here.";
+  const NO_VARIABLES = "Shell variables aren't available here: put text with a $ in single quotes ('…').";
+  const NO_PATTERNS = "File name patterns aren't available here: put text with *, ? or [ in quotes.";
+  const argv: string[] = [];
+  let word: string | null = null;
+  let heredoc: { delimiter: string; stripTabs: boolean } | null = null;
+  let i = 0;
+  const end = () => {
+    if (word !== null) argv.push(word);
+    word = null;
+  };
+  for (; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === '\\') {
+      if (text[i + 1] === '\n') i++;
+      else if (text[i + 1] === '\r' && text[i + 2] === '\n') i += 2;
+      else word = (word ?? '') + (text[++i] ?? '\\');
+      continue;
+    }
+    if (c === "'") {
+      const close = text.indexOf("'", i + 1);
+      if (close < 0) return { error: "A ' quote isn't closed." };
+      word = (word ?? '') + text.slice(i + 1, close);
+      i = close;
+      continue;
+    }
+    if (c === '"') {
+      let s = '';
+      let j = i + 1;
+      for (; j < text.length && text[j] !== '"'; j++) {
+        const d = text[j]!;
+        if (d === '\\' && '"\\$`\n'.includes(text[j + 1] ?? '\0')) {
+          if (text[j + 1] !== '\n') s += text[j + 1];
+          j++;
+        } else if (d === '`' || (d === '$' && text[j + 1] === '(')) return { error: NO_SUBSTITUTION };
+        else if (shell && d === '$') return { error: NO_VARIABLES };
+        else s += d;
+      }
+      if (j >= text.length) return { error: 'A " quote isn\'t closed.' };
+      word = (word ?? '') + s;
+      i = j;
+      continue;
+    }
+    if (c === ' ' || c === '\t' || c === '\r') {
+      end();
+      continue;
+    }
+    if (c === '\n') {
+      end();
+      if (heredoc) {
+        i++;
+        break;
+      }
+      if (text.slice(i).trim()) return { error: ONE_COMMAND };
+      break;
+    }
+    if (c === '<' && text[i + 1] === '<') {
+      end();
+      if (heredoc) return { error: 'Only one heredoc fits in a command.' };
+      i += 2;
+      const stripTabs = text[i] === '-';
+      if (stripTabs) i++;
+      while (text[i] === ' ' || text[i] === '\t') i++;
+      let delimiter: string;
+      const q = text[i];
+      if (q === "'" || q === '"') {
+        const close = text.indexOf(q, i + 1);
+        if (close < 0) return { error: `A ${q} quote isn't closed.` };
+        delimiter = text.slice(i + 1, close);
+        i = close;
+      } else {
+        delimiter = /^\w+/.exec(text.slice(i))?.[0] ?? '';
+        if (!delimiter) return { error: "A heredoc needs a delimiter, such as <<'EOF'." };
+        // A shell expands $… and `…` in an unquoted heredoc's text.
+        if (shell) return { error: `Quote the heredoc's delimiter (<<'${delimiter}') so the shell leaves its text alone.` };
+        i += delimiter.length - 1;
+      }
+      heredoc = { delimiter, stripTabs };
+      continue;
+    }
+    if (c === '`' || (c === '$' && text[i + 1] === '(')) return { error: NO_SUBSTITUTION };
+    if ('|&;<>'.includes(c)) return { error: ONE_COMMAND };
+    if (shell && c === '$') return { error: NO_VARIABLES };
+    if (shell && '*?['.includes(c)) return { error: NO_PATTERNS };
+    word = (word ?? '') + c;
+  }
+  end();
+  if (!heredoc) return { argv };
+  const { delimiter, stripTabs } = heredoc;
+  const lines = text
+    .slice(i)
+    .split(/\r?\n/)
+    .map((l) => (stripTabs ? l.replace(/^\t+/, '') : l));
+  const last = lines.indexOf(delimiter);
+  if (last < 0) return { error: `The heredoc never ends: put ${delimiter} on a line of its own.` };
+  if (lines.slice(last + 1).some((l) => l.trim())) return { error: ONE_COMMAND };
+  return { argv, stdin: `${lines.slice(0, last).join('\n')}\n` };
+}
+
+/**
+ * The tool call an `openpaper <tool> …` command line makes, read leniently (for a one-line summary in the chat,
+ * so nothing is checked and files aren't read). Null when it isn't one. `help`: the line only asks for help, with a
+ * tool's (`openpaper write-html --help`) or for the list (`openpaper tools`, where `tool` is '').
+ */
+export function describeCommandLine(command: string): { tool: string; args: Record<string, unknown>; help?: boolean } | null {
+  const split = splitCommandLine(command);
+  if ('error' in split) return null;
+  const [program, first, ...more] = split.argv;
+  if (!program || basename(program).replace(/\.(cmd|exe|js)$/i, '') !== 'openpaper') return null;
+  if (!first || first === 'tools' || first === '--help' || first === '-h' || (first === 'help' && !more.length)) return { tool: '', args: {}, help: true };
+  const [name, rest] = first === 'help' ? [more[0]!, ['--help']] : [first, more];
+  const tool = findTool(name);
+  if (!tool) return null;
+  if (rest.includes('--help') || rest.includes('-h')) return { tool: tool.name, args: {}, help: true };
+  const byKey = new Map(paramsOf(tool).map((p) => [normalize(p.name), p]));
+  const args: Record<string, unknown> = {};
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i]!;
+    if (!token.startsWith('--')) continue;
+    const eq = token.indexOf('=');
+    const key = normalize(eq < 0 ? token.slice(2) : token.slice(2, eq));
+    const fromFile = !byKey.has(key) && key.endsWith('file');
+    const param = byKey.get(fromFile ? key.slice(0, -'file'.length) : key);
+    if (!param) continue;
+    if (param.kind === 'boolean') {
+      args[param.name] = true;
+      continue;
+    }
+    let value = eq < 0 ? (rest[i + 1]?.startsWith('--') ? undefined : rest[++i]) : token.slice(eq + 1);
+    if (fromFile) value = value === '-' ? split.stdin : undefined;
+    if (value === undefined) continue;
+    let parsed: unknown = value;
+    if (param.kind === 'json' || param.kind === 'list') {
+      try {
+        parsed = JSON.parse(value);
+      } catch {
+        // Plain text: keep it.
+      }
+    }
+    if (param.kind === 'list') args[param.name] = [...((args[param.name] as unknown[] | undefined) ?? []), ...(Array.isArray(parsed) ? parsed : [parsed])];
+    else args[param.name] = parsed;
+  }
+  return { tool: tool.name, args };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Running a tool
 
 export interface Output {
@@ -556,9 +717,40 @@ export interface ToolCommandOptions {
   paths: OpenPaperPaths;
   stdout?: Output;
   stderr?: Output;
-  /** Where images are saved when --out doesn't say (default: the working directory). */
+  /** Where relative paths start, and where images are saved when --out doesn't say (default: the working directory). */
   cwd?: string;
   read?: SourceReader;
+  /** The server's port when --port doesn't say (default: the running server's, from the data folder). */
+  port?: number;
+  /**
+   * Keep files to this folder, for an agent working through the CLI: --*-file and --input read only inside it
+   * (or standard input), and images are saved only inside it. It is also the default working directory.
+   */
+  sandbox?: string;
+  /** The MCP session and the name the editor shows (default: the CLI's own session, "OpenPaper CLI"). */
+  session?: { id: string; client: { name: string; title?: string; version: string } };
+}
+
+/** Whether `path` is `dir` or inside it. */
+export function isInside(dir: string, path: string): boolean {
+  const rel = relative(dir, path);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+/**
+ * Options from the environment, for a CLI an agent runs: OPENPAPER_CLI_SANDBOX (the folder files are kept to),
+ * OPENPAPER_PORT, and OPENPAPER_CLI_SESSION with OPENPAPER_CLI_CLIENT (the session and the client name the
+ * editor shows, such as claude-code).
+ */
+export function environmentOptions(env: NodeJS.ProcessEnv = process.env): Pick<ToolCommandOptions, 'sandbox' | 'port' | 'session'> {
+  const port = Number(env.OPENPAPER_PORT);
+  const id = env.OPENPAPER_CLI_SESSION?.trim();
+  const name = env.OPENPAPER_CLI_CLIENT?.trim();
+  return {
+    ...(env.OPENPAPER_CLI_SANDBOX ? { sandbox: resolve(env.OPENPAPER_CLI_SANDBOX) } : {}),
+    ...(Number.isInteger(port) && port > 0 && port < 65_536 ? { port } : {}),
+    ...(id && /^[\w-]{8,128}$/.test(id) ? { session: { id, client: name ? { name, version: VERSION } : CLI_CLIENT } } : {}),
+  };
 }
 
 /** The CLI's MCP session, kept across commands so the server sees one agent (with one undo history). */
@@ -628,9 +820,19 @@ export async function runToolCommand(name: string, argv: string[], opts: ToolCom
     return 1;
   }
 
+  const cwd = opts.cwd ?? opts.sandbox ?? process.cwd();
+  const read = opts.read ?? readSource;
+  const sandbox = opts.sandbox;
+  const confinedRead: SourceReader = async (path) => {
+    if (path === '-') return read(path);
+    const full = resolve(cwd, path);
+    if (sandbox && !isInside(sandbox, full)) throw new Error(`only files in ${sandbox} can be read here`);
+    return read(full);
+  };
+
   let line: ToolCommandLine;
   try {
-    line = await parseToolCommandLine(tool, argv, opts.read);
+    line = await parseToolCommandLine(tool, argv, confinedRead);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     stderr.write(`${error.message}\n`);
@@ -643,24 +845,24 @@ export async function runToolCommand(name: string, argv: string[], opts: ToolCom
 
   let port: number;
   try {
-    if (!(await findRunningServer(opts.paths, line.port))) stderr.write('Starting OpenPaper…\n');
-    port = await ensureServer(opts.paths, { port: line.port });
+    const wanted = line.port ?? opts.port;
+    if (!(await findRunningServer(opts.paths, wanted))) stderr.write('Starting OpenPaper…\n');
+    port = await ensureServer(opts.paths, { port: wanted });
   } catch (error) {
     stderr.write(`${message(error)}\n`);
     return 1;
   }
 
-  const client = new Client(CLI_CLIENT);
+  const session = opts.session ?? { id: await cliSessionId(opts.paths), client: CLI_CLIENT };
+  const client = new Client(session.client);
   let result: CallToolResult;
   try {
-    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}${MCP_PATH}`), {
-      sessionId: await cliSessionId(opts.paths),
-    });
+    const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}${MCP_PATH}`), { sessionId: session.id });
     // With a session id the client skips `initialize`; the server resumes the session, and learns who is
     // calling from the client info on each call (as it does for the stdio relay).
     await client.connect(transport);
     result = (await client.callTool(
-      { name: tool.name, arguments: line.args, _meta: { [CLIENT_INFO_META_KEY]: CLI_CLIENT } },
+      { name: tool.name, arguments: line.args, _meta: { [CLIENT_INFO_META_KEY]: session.client } },
       undefined,
       // The server times the tool out itself; this only covers a server that stops answering.
       { timeout: (tool.timeoutMs ?? 60_000) + 30_000 }
@@ -686,8 +888,9 @@ export async function runToolCommand(name: string, argv: string[], opts: ToolCom
       line.out,
       tool,
       line.args,
-      opts.cwd ?? process.cwd()
+      cwd
     );
+    if (sandbox && paths.some((path) => !isInside(sandbox, path))) throw new Error(`images can only be saved in ${sandbox} here`);
     for (const item of content) {
       if (item.type === 'text') text.write(item.text.endsWith('\n') ? item.text : `${item.text}\n`);
       else if (item.type === 'image') {

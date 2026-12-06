@@ -4,6 +4,7 @@ import { setState, useEditor } from '../state/store.ts';
 import { client } from '../sync/session.ts';
 import { AgentMark } from './Logo.tsx';
 import { RUNNER_NAMES, RunnerPicker } from './RunnerPicker.tsx';
+import { ToolAccessToggle } from './ToolAccessToggle.tsx';
 import { VoiceButton, type VoiceHandle, type VoicePhase } from './VoiceButton.tsx';
 
 export interface PromptRect {
@@ -212,6 +213,7 @@ export function PointPrompt({
       <div className="op-point-tools" onPointerDown={focusPrompt}>
         <AgentMark size={16} className="op-point-mark" />
         <div className="op-point-spacer" onPointerDown={focusPrompt} />
+        {picker && <ToolAccessToggle />}
         {picker && <RunnerPicker />}
         <VoiceButton
           ref={voiceRef}

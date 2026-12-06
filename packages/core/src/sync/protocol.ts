@@ -150,6 +150,18 @@ export interface AgentUsage {
 export type AgentRunner = 'api' | 'claude-code' | 'codex' | 'agy';
 
 /**
+ * How the built-in agent uses the design tools: as MCP tools, or as `openpaper` commands in a shell that
+ * runs nothing else (the command line every MCP tool also has).
+ */
+export type AgentToolAccess = 'mcp' | 'cli';
+
+/**
+ * The runners that can work through the command line. Codex and Antigravity stay on MCP: their shells
+ * can't be held to `openpaper` commands when OpenPaper runs them in the background.
+ */
+export const CLI_RUNNERS: readonly AgentRunner[] = ['api', 'claude-code'];
+
+/**
  * A coding agent OpenPaper can connect to: Connect adds OpenPaper's MCP server to its config, so it can
  * design from its own app. `runner` is set for the ones OpenPaper can also run itself, from the prompt
  * beside a selection and the agent dock.
@@ -181,6 +193,8 @@ export interface AgentConnectResult {
 
 export interface AgentConfigInfo {
   runner: AgentRunner;
+  /** MCP tools or the command line. Runners outside CLI_RUNNERS use MCP whatever this says. */
+  via: AgentToolAccess;
   /** Where the API key comes from (null = not configured). */
   keySource: 'settings' | 'environment' | 'profile' | null;
   /** The local Claude Code install (null = not found). */

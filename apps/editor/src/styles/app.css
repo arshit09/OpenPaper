@@ -2005,6 +2005,57 @@ a.op-vc-repo:hover {
   outline: 2px solid var(--op-accent);
   outline-offset: 1px;
 }
+/* MCP or CLI (ui/ToolAccessToggle.tsx): a two-way pill the size of the runner chip beside it. */
+.op-via-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  height: 20px;
+  padding: 1px;
+  border-radius: 999px;
+  background: var(--op-active);
+}
+.op-dock-tools > .op-via-toggle {
+  height: 24px;
+  padding: 2px;
+}
+.op-via-toggle > button {
+  height: 100%;
+  padding: 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--op-text-3);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--op-fast) ease,
+    color var(--op-fast) ease,
+    box-shadow var(--op-fast) ease;
+}
+.op-via-toggle > button:hover {
+  color: var(--op-text);
+}
+.op-via-toggle > button.on {
+  background: var(--op-panel);
+  color: var(--op-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.op-via-toggle > button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.op-via-toggle > button[aria-disabled='true']:hover {
+  color: var(--op-text-3);
+}
+.op-via-toggle > button:focus-visible {
+  outline: 2px solid var(--op-accent);
+  outline-offset: 1px;
+}
 .op-runner-mark {
   flex-shrink: 0;
 }

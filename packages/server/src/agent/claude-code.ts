@@ -75,6 +75,11 @@ export interface ClaudeCodeRun {
    * system prompt (with `systemPrompt` appended), run from the folder, so it also reads its CLAUDE.md.
    */
   project?: string;
+  /**
+   * Work through the command line instead of MCP: Bash allowed to run `openpaper` and nothing else, and Read
+   * (kept to `folder` by the hook in `settings`) for the screenshots. Runs in `folder` with `env`.
+   */
+  cli?: { folder: string; env: NodeJS.ProcessEnv; settings: string };
 }
 
 /** File tools for live-site runs. No shell: the user's dev server is already running and hot-reloads. */
@@ -103,6 +108,22 @@ export async function* runClaudeCode(host: ClaudeCodeHost, run: ClaudeCodeRun): 
       '--append-system-prompt-file', promptFile,
       ...turn,
     ];
+  } else if (run.cli) {
+    const promptFile = join(host.dir, 'system-prompt-cli.md');
+    await writeFileAtomic(promptFile, run.systemPrompt);
+    args = [
+      ...stream,
+      // No MCP servers: the design tools come as `openpaper` commands.
+      '--strict-mcp-config',
+      '--tools', 'Bash,Read',
+      // The hook in the settings refuses anything else, including the read-only commands Claude Code allows on
+      // its own (cat, ls, grep, …), and reading outside the chat's folder.
+      '--allowedTools', 'Bash(openpaper:*)',
+      '--permission-mode', 'dontAsk',
+      '--settings', run.cli.settings,
+      '--system-prompt-file', promptFile,
+      ...turn,
+    ];
   } else {
     const mcpConfig = join(host.dir, 'mcp.json');
     const promptFile = join(host.dir, 'system-prompt.md');
@@ -123,7 +144,8 @@ export async function* runClaudeCode(host: ClaudeCodeHost, run: ClaudeCodeRun): 
   yield* runJsonLines({
     command: exe,
     args,
-    cwd: run.project ?? host.dir,
+    cwd: run.project ?? run.cli?.folder ?? host.dir,
+    ...(run.cli ? { env: run.cli.env } : {}),
     input: run.prompt,
     signal: run.signal,
     name: 'Claude Code',

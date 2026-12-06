@@ -2,10 +2,12 @@ import { isAbsolute, join, relative } from 'node:path';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
+  CLI_RUNNERS,
   displayName,
   type AgentChatItem,
   type AgentEvent,
   type AgentTarget,
+  type AgentToolAccess,
   type AgentUsage,
   type PaperDocument,
   type SiteElementInfo,
@@ -13,14 +15,17 @@ import {
   type ViewState,
 } from '@openpaper/core';
 import type { McpSession } from '../mcp/http.ts';
+import { commandName, describeCommandLine } from '../tools/command-line.ts';
 import { mcpToolList, summarize } from '../tools/definitions.ts';
 import { MAIN_GUIDE, SERVER_INSTRUCTIONS } from '../tools/guides.ts';
 import type { ToolRuntime } from '../tools/runtime.ts';
 import { AGY_NOT_ALLOWED, runAgy, type AgyHost } from './agy.ts';
 import { runClaudeCode, type ClaudeCodeHost } from './claude-code.ts';
+import { chatFolder, claudeCodeSettings, cliEnvironment, commandLineNotes, CLI_TOOL, runCliTool, type CliModeHost, type CliSession } from './cli-mode.ts';
 import type { CliHost } from './cli.ts';
 import { codexHome, runCodex } from './codex.ts';
 import type { AgentSettings, Runner } from './settings.ts';
+import { VERSION } from '../version.ts';
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
 type ContentBlockParam = Anthropic.Beta.BetaContentBlockParam;
@@ -59,6 +64,10 @@ The user is chatting with you from a chat box docked on the OpenPaper canvas, wh
 
 /** The cacheable system prompt: server instructions + full guide + chat notes (never changes per turn). */
 const SYSTEM_PROMPT = `${SERVER_INSTRUCTIONS}\n\n${MAIN_GUIDE}\n\n${AGENT_NOTES}`;
+
+/** The same, for working through the `openpaper` command line instead of MCP tools. */
+const API_CLI_PROMPT = `${SYSTEM_PROMPT}\n\n${commandLineNotes('api')}`;
+const CLAUDE_CODE_CLI_PROMPT = `${SYSTEM_PROMPT}\n\n${commandLineNotes('claude-code')}`;
 
 /** Appended to Claude Code's own system prompt for live sites (it runs in the site's project folder). */
 const SITE_NOTES = `## You are OpenPaper's live-site agent
@@ -223,6 +232,8 @@ export interface AgentHost {
   codex?: CliHost;
   /** Running on the user's own Antigravity CLI (unset: not offered). */
   agy?: AgyHost;
+  /** Working through the `openpaper` command line (unset: MCP tools only). */
+  cli?: CliModeHost;
   /** Override for tests. */
   createClient?: (apiKey: string | undefined) => Pick<Anthropic, 'beta'>;
 }
@@ -244,6 +255,22 @@ function agyTool(name: string, params: Record<string, any>): [name: string, summ
   if (name === 'generate_image') return [name, `Generated image${params.ImageName ? ` “${String(params.ImageName).slice(0, 48)}”` : ''}`];
   // The image subagent works in the background; its message with the file follows.
   if (name === 'invoke_subagent') return [name, params.TypeName === 'image-generator' ? 'Asked for an image' : `Started ${String(params.Role ?? 'a subagent')}`];
+  return [name, name.replace(/_/g, ' ')];
+}
+
+/** Chat line for an `openpaper …` command line: the tool it runs and that tool's summary. */
+function commandLine(command: unknown): [name: string, summary: string] {
+  const call = typeof command === 'string' ? describeCommandLine(command) : null;
+  if (!call) return ['openpaper', 'Ran a command'];
+  if (call.help) return ['openpaper', call.tool ? `Read the help for ${commandName(call.tool)}` : 'Listed the commands'];
+  return [call.tool, summarize(call.tool, call.args)];
+}
+
+/** Chat line for Claude Code's tool steps on the command line: its commands, and looking at a screenshot. */
+function cliToolLine(name: string, input: Record<string, any>): [name: string, summary: string] {
+  if (name === 'Bash') return commandLine(input.command);
+  // get-screenshot saved the image (its own line); this is the agent opening it.
+  if (name === 'Read') return ['get_screenshot', 'Opened the screenshot'];
   return [name, name.replace(/_/g, ' ')];
 }
 
@@ -269,6 +296,7 @@ export class AgentChat {
   /** Project folder that session ran in (Claude Code keeps sessions per folder). */
   private claudeFolder: string | null = null;
   private lastRunner: Runner | null = null;
+  private lastVia: AgentToolAccess | null = null;
   private controller: AbortController | null = null;
   private readonly session: McpSession;
   usage: AgentUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
@@ -384,13 +412,21 @@ export class AgentChat {
     if (site && config.runner !== 'claude-code') {
       return this.notice('error', 'Editing a live site runs on Claude Code, in your project folder. Switch the agent to Claude Code in its settings.');
     }
-    // Each runner keeps its own history, so switching starts the new one fresh.
+    // The command line for the runners that can be held to it (live sites edit code, not designs).
+    const via: AgentToolAccess = config.via === 'cli' && !site && this.host.cli && CLI_RUNNERS.includes(config.runner) ? 'cli' : 'mcp';
+    // Each runner keeps its own history, so switching starts the new one fresh; so does switching between MCP
+    // tools and the command line, whose earlier tool calls the other couldn't follow.
     if (this.lastRunner && this.lastRunner !== config.runner) {
       this.messages = [];
       this.cliSession = null;
       this.notice('info', `Now running on ${RUNNER_NAMES[config.runner]}, which starts without the earlier messages.`);
+    } else if (this.lastVia && this.lastVia !== via) {
+      this.messages = [];
+      this.cliSession = null;
+      this.notice('info', `Now working through ${via === 'cli' ? 'the openpaper command line' : 'MCP tools'}, which starts without the earlier messages.`);
     }
     this.lastRunner = config.runner;
+    this.lastVia = via;
     if (site && this.claudeFolder && this.claudeFolder !== site.folder) {
       this.cliSession = null;
       this.notice('info', 'The project folder changed, so the agent starts without the earlier messages.');
@@ -402,16 +438,16 @@ export class AgentChat {
     try {
       if (client) {
         this.messages.push({ role: 'user', content: prompt });
-        await this.loop(client, config.model, config.effort, controller.signal);
+        await this.loop(client, config.model, config.effort, controller.signal, via);
       } else if (site) {
         this.claudeFolder = site.folder;
-        await this.runClaudeCode(prompt, config.model, config.effort, controller.signal, site.folder);
+        await this.runClaudeCode(prompt, config.model, config.effort, controller.signal, { project: site.folder });
       } else if (config.runner === 'codex') {
         await this.runCodex(prompt, config.model, config.effort, controller.signal);
       } else if (config.runner === 'agy') {
         await this.runAgy(prompt, config.model, controller.signal);
       } else {
-        await this.runClaudeCode(prompt, config.model, config.effort, controller.signal);
+        await this.runClaudeCode(prompt, config.model, config.effort, controller.signal, { cli: via === 'cli' });
       }
     } catch (error) {
       // (Only the API runner loads the SDK, so without it an error can't be one of its own.)
@@ -436,6 +472,13 @@ export class AgentChat {
     }
   }
 
+  /** Working through the command line: the host, this chat's folder and the MCP session its commands use. */
+  private async cliMode(client: CliSession['client'], sessionId: string): Promise<{ host: CliModeHost; folder: string; session: CliSession } | null> {
+    const host = this.host.cli;
+    if (!host) return null;
+    return { host, folder: await chatFolder(host, this.fileId), session: { id: sessionId, client } };
+  }
+
   /** If we stopped between a tool_use and its result, answer it so the history stays valid. */
   private closeDanglingToolUses() {
     const last = this.messages[this.messages.length - 1];
@@ -448,8 +491,9 @@ export class AgentChat {
     });
   }
 
-  private async loop(client: Pick<Anthropic, 'beta'>, model: string, effort: AgentSettings['defaults']['effort'], signal: AbortSignal) {
+  private async loop(client: Pick<Anthropic, 'beta'>, model: string, effort: AgentSettings['defaults']['effort'], signal: AbortSignal, via: AgentToolAccess) {
     const supportsFallbacks = !model.startsWith('claude-haiku');
+    const cli = via === 'cli' ? await this.cliMode({ name: 'openpaper-agent', title: 'OpenPaper Agent', version: VERSION }, this.session.id) : null;
     let jsonRetries = 0;
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       if (signal.aborted) return;
@@ -473,8 +517,8 @@ export class AgentChat {
           output_config: { effort },
           // Stable prefix (tools → system) is cached; top-level cache_control also caches the growing conversation.
           cache_control: { type: 'ephemeral' },
-          system: [{ type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
-          tools: apiTools(),
+          system: [{ type: 'text', text: cli ? API_CLI_PROMPT : SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } }],
+          tools: cli ? [CLI_TOOL] : apiTools(),
           messages: this.messages,
         },
         { signal }
@@ -531,10 +575,15 @@ export class AgentChat {
       for (const use of toolUses) {
         if (signal.aborted) break;
         const input = (use.input && typeof use.input === 'object' ? use.input : {}) as Record<string, unknown>;
-        const toolItem: AgentChatItem = { kind: 'tool', id: nextId(), name: use.name, status: 'running', summary: summarize(use.name, input) };
+        const [name, summary] = cli ? commandLine(input.command) : [use.name, summarize(use.name, input)];
+        const toolItem: AgentChatItem = { kind: 'tool', id: nextId(), name, status: 'running', summary };
         this.push(toolItem);
-        // The runtime validates the input against the tool's schema before running it.
-        const result = await this.host.runtime.callTool(this.session, use.name, input);
+        // The runtime validates the input against the tool's schema before running it (and the CLI its flags).
+        const result = cli
+          ? use.name === CLI_TOOL.name
+            ? await runCliTool(cli.host, cli.folder, cli.session, input)
+            : { content: [{ type: 'text' as const, text: `Unknown tool: ${use.name}. Run design tools as openpaper commands.` }], isError: true }
+          : await this.host.runtime.callTool(this.session, use.name, input);
         toolItem.status = result.isError ? 'error' : 'done';
         if (result.isError) {
           const last = [...result.content].reverse().find((c) => c.type === 'text');
@@ -601,11 +650,13 @@ export class AgentChat {
    * One turn on the user's own Claude Code, which calls the design tools itself over OpenPaper's MCP endpoint,
    * or, with `project`, edits that folder's code with its own file tools.
    */
-  private async runClaudeCode(prompt: string, model: string, effort: string, signal: AbortSignal, project?: string) {
+  private async runClaudeCode(prompt: string, model: string, effort: string, signal: AbortSignal, opts: { project?: string; cli?: boolean } = {}) {
     if (!this.host.claudeCode) throw new Error('Claude Code is not available here. Switch the agent to an API key in its settings.');
+    const { project } = opts;
     const t = this.transcript();
     let streamed = false;
     let authFailed = false;
+    const cli = opts.cli ? await this.cliMode({ name: 'claude-code', version: VERSION }, `claude-code-cli-${this.fileId}`) : null;
 
     try {
       const run = runClaudeCode(this.host.claudeCode, {
@@ -613,9 +664,12 @@ export class AgentChat {
         resume: this.cliSession,
         model,
         effort,
-        systemPrompt: project ? SITE_NOTES : SYSTEM_PROMPT,
+        systemPrompt: project ? SITE_NOTES : cli ? CLAUDE_CODE_CLI_PROMPT : SYSTEM_PROMPT,
         signal,
         project,
+        ...(cli
+          ? { cli: { folder: cli.folder, env: await cliEnvironment(cli.host, cli.folder, cli.session), settings: await claudeCodeSettings(cli.host) } }
+          : {}),
       });
       for await (const msg of run) {
         if (msg.parent_tool_use_id) continue; // Subagent traffic (none expected: only the design tools are enabled).
@@ -641,7 +695,8 @@ export class AgentChat {
             if (block.type === 'tool_use' && !t.tools.has(block.id)) {
               const name = String(block.name).replace(/^mcp__openpaper__/, '');
               const input = block.input && typeof block.input === 'object' ? block.input : {};
-              t.startTool(block.id, name, project ? summarizeFileTool(name, input, project) : summarize(name, input));
+              if (cli) t.startTool(block.id, ...cliToolLine(name, input));
+              else t.startTool(block.id, name, project ? summarizeFileTool(name, input, project) : summarize(name, input));
             }
           }
         } else if (msg.type === 'user') {

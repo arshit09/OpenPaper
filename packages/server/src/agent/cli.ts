@@ -35,10 +35,10 @@ export function findProgram(names: { win32: string[]; other: string[] }, extraDi
 const quoteForCmd = (arg: string) => `"${arg.replace(/"/g, '""')}"`;
 
 /** npm's Windows shims are .cmd files, which only run through the shell. */
-export function spawnCli(command: string[], args: string[], cwd?: string): ChildProcess {
+export function spawnCli(command: string[], args: string[], cwd?: string, env?: NodeJS.ProcessEnv): ChildProcess {
   const [file, ...rest] = command;
   const all = [...rest, ...args];
-  const options: SpawnOptions = { cwd, windowsHide: true, stdio: 'pipe' };
+  const options: SpawnOptions = { cwd, windowsHide: true, stdio: 'pipe', ...(env ? { env } : {}) };
   if (/\.(cmd|bat)$/i.test(file!)) return spawn([file!, ...all].map(quoteForCmd).join(' '), { ...options, shell: true });
   return spawn(file!, all, options);
 }
@@ -77,6 +77,8 @@ export interface JsonLinesRun {
   cwd: string;
   /** Written to stdin, which is then closed. */
   input?: string;
+  /** The whole environment for the program (default: OpenPaper's own). */
+  env?: NodeJS.ProcessEnv;
   signal: AbortSignal;
   /** The program's name in errors ("Claude Code"). */
   name: string;
@@ -90,7 +92,7 @@ export interface JsonLinesRun {
 export async function* runJsonLines(run: JsonLinesRun): AsyncGenerator<Record<string, any>> {
   // Stop pressed while the run was being set up: don't start one nobody can stop any more.
   if (run.signal.aborted) return;
-  const child = spawnCli(run.command, run.args, run.cwd);
+  const child = spawnCli(run.command, run.args, run.cwd, run.env);
   const exited = new Promise<{ code: number | null; error: Error | null }>((resolve) => {
     child.once('error', (error) => resolve({ code: null, error }));
     child.once('close', (code) => resolve({ code, error: null }));

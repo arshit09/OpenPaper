@@ -6,6 +6,7 @@ import { allowAgy, client, connectAgent, loadAgentConfig, loadHarnesses, sendToA
 import { MarkdownView } from '../ui/MarkdownView.tsx';
 import { AgentMark } from '../ui/Logo.tsx';
 import { AGY_NOTE, RunnerPicker, runnerReady } from '../ui/RunnerPicker.tsx';
+import { ToolAccessToggle } from '../ui/ToolAccessToggle.tsx';
 import { VoiceButton, type VoiceHandle, type VoicePhase } from '../ui/VoiceButton.tsx';
 import { bindingLabel } from './hotkeys.ts';
 import { MAC } from './shortcuts.ts';
@@ -518,6 +519,7 @@ export function AgentDock({
             </span>
           )}
           <div className="op-dock-spacer" />
+          {config && !claudeCodeOnly && <ToolAccessToggle />}
           {config && !claudeCodeOnly && <RunnerPicker variant="agent" className="op-dock-agent" />}
           {config && <RunnerPicker variant="model" claudeCodeOnly={claudeCodeOnly} />}
           {chat.items.length > 0 && (

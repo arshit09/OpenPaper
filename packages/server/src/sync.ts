@@ -302,6 +302,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
       case 'agent.config.set':
         await agentSettings.update({
           ...(params?.runner ? { runner: String(params.runner) as Runner } : {}),
+          ...(params?.via === 'mcp' || params?.via === 'cli' ? { via: params.via as 'mcp' | 'cli' } : {}),
           ...(params?.apiKey !== undefined ? { apiKey: params.apiKey as string | null } : {}),
           // "" picks the runner's own default model (Codex, agy).
           ...(typeof params?.model === 'string' ? { model: params.model } : {}),

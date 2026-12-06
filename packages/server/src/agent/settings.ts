@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { AgentConfigInfo, AgentRunner } from '@openpaper/core';
+import type { AgentConfigInfo, AgentRunner, AgentToolAccess } from '@openpaper/core';
 import { writeFileAtomic } from '../fs-utils.ts';
 import { AGENT_MODELS } from './agent.ts';
 import { agyModels, agyStatus, allowAgyDesignTools, disallowAgyDesignTools, type AgyStatus } from './agy.ts';
@@ -14,7 +14,7 @@ const RUNNERS: Runner[] = ['api', 'claude-code', 'codex', 'agy'];
 type ModelList = Array<{ id: string; label: string }>;
 
 interface StoredConfig {
-  agent?: { runner?: Runner; apiKey?: string; model?: string; codexModel?: string; agyModel?: string; effort?: Effort };
+  agent?: { runner?: Runner; via?: AgentToolAccess; apiKey?: string; model?: string; codexModel?: string; agyModel?: string; effort?: Effort };
   [key: string]: unknown;
 }
 
@@ -55,7 +55,7 @@ const cliModel = (id: unknown): string => (typeof id === 'string' && /^\w[\w.:/-
  * The API key never leaves the server: editors only learn whether one is configured.
  */
 export class AgentSettings {
-  readonly defaults = { runner: 'api' as Runner, model: 'claude-opus-5-5', effort: 'high' as Effort };
+  readonly defaults = { runner: 'api' as Runner, via: 'mcp' as AgentToolAccess, model: 'claude-opus-5-5', effort: 'high' as Effort };
   private readonly probes: AgentProbes;
   private agyModelCache: ModelList = [];
   private readonly probed = new Map<string, { at: number; value: Promise<unknown> }>();
@@ -77,12 +77,13 @@ export class AgentSettings {
   }
 
   /** The runner and its settings. For Codex and agy, `model` "" means the CLI's own default. */
-  async resolved(): Promise<{ runner: Runner; apiKey: string | undefined; model: string; effort: Effort }> {
+  async resolved(): Promise<{ runner: Runner; via: AgentToolAccess; apiKey: string | undefined; model: string; effort: Effort }> {
     const cfg = (await this.read()).agent ?? {};
     const runner = RUNNERS.includes(cfg.runner as Runner) ? cfg.runner! : this.defaults.runner;
     // Without a stored key the SDK resolves ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or an `ant auth login` profile.
     return {
       runner,
+      via: cfg.via === 'cli' ? 'cli' : 'mcp',
       apiKey: cfg.apiKey || undefined,
       model:
         runner === 'codex'
@@ -110,7 +111,7 @@ export class AgentSettings {
       this.probe('agy'),
       this.modelsFor(r.runner),
     ]);
-    return { runner: r.runner, keySource, claudeCode, codex, agy, model: r.model, effort: r.effort, models };
+    return { runner: r.runner, via: r.via, keySource, claudeCode, codex, agy, model: r.model, effort: r.effort, models };
   }
 
   private probe<K extends 'claudeCode' | 'codex' | 'agy' | 'codexModels' | 'codexDefault'>(name: K): ReturnType<AgentProbes[K]> {
@@ -145,10 +146,11 @@ export class AgentSettings {
   }
 
   /** `model` applies to the runner this leaves selected (each runner remembers its own). */
-  async update(patch: { runner?: Runner; apiKey?: string | null; model?: string; effort?: Effort }): Promise<void> {
+  async update(patch: { runner?: Runner; via?: AgentToolAccess; apiKey?: string | null; model?: string; effort?: Effort }): Promise<void> {
     const cfg = await this.read();
     const agent = { ...(cfg.agent ?? {}) };
     if (patch.runner && RUNNERS.includes(patch.runner)) agent.runner = patch.runner;
+    if (patch.via === 'mcp' || patch.via === 'cli') agent.via = patch.via;
     if (patch.apiKey !== undefined) {
       const key = patch.apiKey?.trim();
       if (key) agent.apiKey = key;

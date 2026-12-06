@@ -38,6 +38,11 @@ afterAll(async () => {
   await rm(home, { recursive: true, force: true }).catch(() => {});
 });
 
+/** Working through the command line against the test server; `openpaper` runs a stand-in script. */
+function cliHost() {
+  return { paths: resolvePaths(home), port: Number(new URL(server.url).port), launch: [process.execPath, join(home, 'openpaper-cli.js')], dir: join(home, 'agent-cli') };
+}
+
 /** Scripted stand-in for `client.beta.messages.stream()` (no network). */
 type FakeTurn =
   | { text: string; toolUses?: Array<{ id: string; name: string; input: unknown }>; stop: string }
@@ -153,6 +158,57 @@ describe('built-in design agent', () => {
   });
 
   /** Run with no key in the environment and the SDK's profile directory pointed at `configDir`. */
+  it('works through the openpaper command line on the API', async () => {
+    const doc = await server.env.store.create({ name: 'CLI on the API' });
+    server.env.hub.adopt(doc);
+    const fileId = doc.id;
+    const command = (id: string, text: string) => ({ id, name: 'openpaper', input: { command: text } });
+    const { client, requests } = fakeClient([
+      {
+        text: 'Adding a board.',
+        toolUses: [
+          command('toolu_1', `openpaper create-artboard --file-id ${fileId} --name 'CLI board' --styles '{"width":"390px","height":"200px"}'`),
+          command('toolu_2', 'ls /'),
+          command('toolu_3', 'openpaper stop'),
+          { id: 'toolu_4', name: 'openpaper', input: { command: `openpaper write-html --file-id ${fileId} --target-node-id 1-0 --mode insert-children --html-file -`, stdin: '<p>From stdin</p>' } },
+          command('toolu_5', `openpaper get-screenshot --file-id ${fileId} --node-id 1-0`),
+        ],
+        stop: 'tool_use',
+      },
+      { text: 'Done.', stop: 'end_turn' },
+    ]);
+    const settings = new AgentSettings(join(home, `cli-api-${fileId}.json`), NO_PROBES);
+    await settings.update({ apiKey: 'sk-test', via: 'cli' });
+    const agents = new AgentService({
+      runtime: new ToolRuntime(server.env),
+      settings,
+      getDoc: (id) => server.env.hub.peek(id)?.doc,
+      viewFor: () => null,
+      emit: () => {},
+      createClient: () => client as never,
+      cli: cliHost(),
+    });
+    const chat = agents.chat(fileId);
+    await chat.send('Make a board');
+
+    expect(requests[0].tools.map((t: { name: string }) => t.name)).toEqual(['openpaper']);
+    expect(requests[0].system[0].text).toContain('## Working through the command line');
+    const nodes = Object.values(server.env.hub.peek(fileId)!.doc.nodes);
+    expect(nodes.find((n) => n.label === 'CLI board')?.styles.width).toBe('390px');
+
+    const results = requests[1].messages.at(-1).content as Array<{ tool_use_id: string; is_error?: boolean; content: Array<{ type: string; text?: string }> }>;
+    const result = (id: string) => results.find((r) => r.tool_use_id === id)!;
+    expect(result('toolu_1').is_error).toBeUndefined();
+    expect(result('toolu_1').content[0]!.text).toContain('"name": "CLI board"');
+    expect(result('toolu_2')).toMatchObject({ is_error: true, content: [{ text: expect.stringContaining('Only openpaper commands run here') }] });
+    expect(result('toolu_3')).toMatchObject({ is_error: true, content: [{ text: expect.stringContaining('Only the design tools run here') }] });
+    expect(result('toolu_4').is_error).toBeUndefined();
+    expect(result('toolu_4').content[0]!.text).toContain('"name": "From stdin"');
+    // The screenshot comes back as an image, as Read shows it to Claude Code.
+    expect(result('toolu_5').content.map((c) => c.type)).toEqual(['text', 'image']);
+    expect(chat.items.filter((i) => i.kind === 'tool').map((i) => (i as { name: string }).name)).toEqual(['create_artboard', 'openpaper', 'openpaper', 'write_html', 'get_screenshot']);
+  }, 60_000);
+
   async function withCredentialEnv<T>(configDir: string, fn: () => Promise<T>): Promise<T> {
     const names = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_CONFIG_DIR', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID'];
     const saved = Object.fromEntries(names.map((n) => [n, process.env[n]]));
@@ -242,7 +298,8 @@ if (args[0] === '--version') { console.log('9.9.9 (Claude Code)'); process.exit(
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })); process.exit(0); }
 let prompt = '';
 process.stdin.on('data', (d) => (prompt += d)).on('end', () => {
-  fs.appendFileSync(log, JSON.stringify({ args, prompt, cwd: process.cwd() }) + '\\n');
+  const env = { sandbox: process.env.OPENPAPER_CLI_SANDBOX, session: process.env.OPENPAPER_CLI_SESSION, client: process.env.OPENPAPER_CLI_CLIENT, port: process.env.OPENPAPER_PORT, path: process.env.PATH };
+  fs.appendFileSync(log, JSON.stringify({ args, prompt, cwd: process.cwd(), env }) + '\\n');
   const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
   const delta = (text) => out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
   out({ type: 'system', subtype: 'init', session_id: 'sess-1', mcp_servers: [{ name: 'openpaper', status: 'connected' }] });
@@ -256,7 +313,9 @@ process.stdin.on('data', (d) => (prompt += d)).on('end', () => {
   delta('an artboard.');
   const tool = prompt.includes('SITE_EDIT')
     ? { id: 't1', name: 'Edit', input: { file_path: require('node:path').join(process.cwd(), 'src', 'App.tsx'), old_string: 'a', new_string: 'b' } }
-    : { id: 't1', name: 'mcp__openpaper__create_artboard', input: { name: 'Board' } };
+    : args.includes('Bash,Read')
+      ? { id: 't1', name: 'Bash', input: { command: 'openpaper create-artboard --file-id F --name Board' } }
+      : { id: 't1', name: 'mcp__openpaper__create_artboard', input: { name: 'Board' } };
   out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'tool_use', id: 't1', name: tool.name } } });
   out({ type: 'assistant', message: { content: [{ type: 'tool_use', ...tool }] } });
   if (prompt.includes('HANG')) { setInterval(() => {}, 1000); return; }
@@ -274,7 +333,7 @@ describe('built-in design agent on Claude Code', () => {
     (await readFile(log, 'utf8'))
       .trim()
       .split('\n')
-      .map((l) => JSON.parse(l) as { args: string[]; prompt: string; cwd: string });
+      .map((l) => JSON.parse(l) as { args: string[]; prompt: string; cwd: string; env: Record<string, string | undefined> });
 
   beforeAll(async () => {
     const dir = await mkdtemp(join(home, 'fake-claude-'));
@@ -284,11 +343,11 @@ describe('built-in design agent on Claude Code', () => {
     command = [process.execPath, script, log];
   });
 
-  async function claudeCodeChat(name: string, events: AgentEvent[] = []) {
+  async function claudeCodeChat(name: string, events: AgentEvent[] = [], via: 'mcp' | 'cli' = 'mcp') {
     const doc = await server.env.store.create({ name });
     server.env.hub.adopt(doc);
     const settings = new AgentSettings(join(home, `cc-${doc.id}.json`), NO_PROBES);
-    await settings.update({ runner: 'claude-code' });
+    await settings.update({ runner: 'claude-code', via });
     const agents = new AgentService({
       runtime: new ToolRuntime(server.env),
       settings,
@@ -296,8 +355,9 @@ describe('built-in design agent on Claude Code', () => {
       viewFor: () => null,
       emit: (_f, e) => events.push(e),
       claudeCode: { mcpUrl: 'http://127.0.0.1:1/mcp', dir: join(home, 'claude-code'), command },
+      cli: cliHost(),
     });
-    return agents.chat(doc.id);
+    return Object.assign(agents.chat(doc.id), { settings });
   }
 
   /** A chat for a live site whose project lives in a temp folder. */
@@ -363,6 +423,64 @@ describe('built-in design agent on Claude Code', () => {
     await chat.send('Now a desktop one');
     const second = (await calls()).at(-1)!;
     expect(second.args[second.args.indexOf('--resume') + 1]).toBe('sess-1');
+  });
+
+  it('works through the openpaper command line on Claude Code, and starts over when switched back', async () => {
+    const chat = await claudeCodeChat('Claude Code on the CLI', [], 'cli');
+    await chat.send('Make a board');
+    expect(chat.items[2]).toMatchObject({ kind: 'tool', name: 'create_artboard', status: 'done' });
+
+    const run = (await calls()).at(-1)!;
+    const arg = (flag: string) => run.args[run.args.indexOf(flag) + 1];
+    expect(arg('--tools')).toBe('Bash,Read');
+    expect(arg('--allowedTools')).toBe('Bash(openpaper:*)');
+    expect(arg('--permission-mode')).toBe('dontAsk');
+    expect(run.args).toContain('--strict-mcp-config');
+    expect(run.args).not.toContain('--mcp-config');
+    expect(await readFile(arg('--system-prompt-file')!, 'utf8')).toContain('## Working through the command line');
+    const folder = join(home, 'agent-cli', 'chats', chat.fileId);
+    expect(run.cwd).toBe(folder);
+    expect(run.env).toMatchObject({ sandbox: folder, session: `claude-code-cli-${chat.fileId}`, client: 'claude-code', port: new URL(server.url).port });
+    expect(run.env.path!.startsWith(join(home, 'agent-cli', 'bin'))).toBe(true);
+    expect(await readFile(join(home, 'agent-cli', 'bin', 'openpaper'), 'utf8')).toContain('openpaper-cli.js');
+
+    // The hook in its settings keeps Bash to one openpaper command and Read to the chat's folder.
+    const settings = JSON.parse(await readFile(arg('--settings')!, 'utf8'));
+    expect(settings.hooks.PreToolUse[0].matcher).toBe('Bash|Read');
+    const hook = join(home, 'agent-cli', 'tool-hook.cjs');
+    const ask = (input: string) => {
+      const out = spawnSync(process.execPath, [hook], { input, env: { ...process.env, OPENPAPER_CLI_SANDBOX: folder }, encoding: 'utf8' }).stdout;
+      return out ? (JSON.parse(out).hookSpecificOutput as { permissionDecision: string; permissionDecisionReason: string }) : 'allow';
+    };
+    const read = (file: string) => ask(JSON.stringify({ tool_name: 'Read', tool_input: { file_path: file } }));
+    const bash = (command: string) => ask(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }));
+    expect(read(join(folder, 'screenshot-1-0.jpg'))).toBe('allow');
+    expect(read(join(home, 'config.json'))).toMatchObject({ permissionDecision: 'deny' });
+    expect(bash('openpaper get-basic-info --file-id F')).toBe('allow');
+    expect(bash('openpaper write-html --help')).toBe('allow');
+    expect(bash("openpaper write-html --file-id F --target-node-id 1-0 --mode insert-children --html-file - <<'EOF'\n<p>$5 & <b>more</b>; `x`</p>\nEOF")).toBe('allow');
+    // Claude Code itself would run these: cat and ls count as read-only.
+    for (const [command, reason] of [
+      ['cat ~/.gitconfig', 'Only openpaper commands run here'],
+      ['ls /', 'Only openpaper commands run here'],
+      ['openpaper tools | head -2', 'Run one openpaper command at a time'],
+      ['openpaper tools; cat config.json', 'Run one openpaper command at a time'],
+      ['openpaper set-text-content --file-id F --node-id 1-0 --text "$ANTHROPIC_API_KEY"', 'Shell variables'],
+      ['openpaper set-text-content --file-id F --node-id 1-0 --text ../*', 'File name patterns'],
+      ["openpaper write-html --file-id F --html-file - <<EOF\n$(cat ~/.ssh/id_rsa)\nEOF", "Quote the heredoc's delimiter"],
+      ['OPENPAPER_CLI_SANDBOX=/ openpaper tools', 'Only openpaper commands run here'],
+      ['openpaper stop', 'Only the design tools run here'],
+    ]) {
+      expect(bash(command!)).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining(reason!) });
+    }
+    expect(ask('not json')).toMatchObject({ permissionDecision: 'deny' });
+
+    await chat.settings.update({ via: 'mcp' });
+    await chat.send('Now through MCP');
+    const back = (await calls()).at(-1)!;
+    expect(back.args).toContain('--mcp-config');
+    expect(back.args).not.toContain('--resume');
+    expect(chat.items.some((i) => i.kind === 'notice' && i.text.includes('Now working through MCP tools'))).toBe(true);
   });
 
   it('asks the user to sign in to Claude Code', async () => {

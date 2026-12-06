@@ -285,10 +285,21 @@ export async function loadAgentConfig(opts: { fresh?: boolean } = {}): Promise<A
   return config;
 }
 
-/** Change the agent's runner, model, effort or API key. A runner change shows at once; the server's answer replaces it. */
-export async function setAgentConfig(patch: { runner?: AgentConfigInfo['runner']; model?: string; effort?: AgentConfigInfo['effort']; apiKey?: string | null }): Promise<AgentConfigInfo> {
+/**
+ * Change the agent's runner, MCP or CLI, model, effort or API key. A runner or MCP/CLI change shows at once; the
+ * server's answer replaces it.
+ */
+export async function setAgentConfig(patch: {
+  runner?: AgentConfigInfo['runner'];
+  via?: AgentConfigInfo['via'];
+  model?: string;
+  effort?: AgentConfigInfo['effort'];
+  apiKey?: string | null;
+}): Promise<AgentConfigInfo> {
   const before = getState().agentConfig;
-  if (before && patch.runner) setState({ agentConfig: { ...before, runner: patch.runner } });
+  if (before && (patch.runner || patch.via)) {
+    setState({ agentConfig: { ...before, ...(patch.runner ? { runner: patch.runner } : {}), ...(patch.via ? { via: patch.via } : {}) } });
+  }
   try {
     const config = await client.request<AgentConfigInfo>('agent.config.set', patch);
     setState({ agentConfig: config });

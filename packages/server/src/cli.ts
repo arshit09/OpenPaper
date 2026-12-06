@@ -88,10 +88,17 @@ async function main() {
   if (command === 'tools' || command === 'help' || !CLI_COMMANDS.has(command)) {
     const tools = await import('./tools/command-line.ts');
     const rest = argv.filter((_, i) => i !== argv.indexOf(command));
+    const options = { paths, ...tools.environmentOptions() };
     if (command === 'tools') process.exitCode = tools.toolsCommand(rest);
-    else if (command !== 'help') process.exitCode = await tools.runToolCommand(command, rest, { paths });
+    else if (command !== 'help') process.exitCode = await tools.runToolCommand(command, rest, options);
     else if (CLI_COMMANDS.has(positionals[0]!)) console.log(HELP);
-    else process.exitCode = await tools.runToolCommand(positionals[0]!, ['--help'], { paths });
+    else process.exitCode = await tools.runToolCommand(positionals[0]!, ['--help'], options);
+    return;
+  }
+  // An agent working through the CLI (the built-in agent sets this) gets the design tools and nothing else.
+  if (process.env.OPENPAPER_CLI_SANDBOX) {
+    console.error('Only the design tools run here: `openpaper tools` lists them.');
+    process.exitCode = 1;
     return;
   }
   if (flags.help) return console.log(HELP);
