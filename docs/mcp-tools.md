@@ -5,6 +5,7 @@ Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx pa
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
 - **stdio:** `openpaper mcp` (starts OpenPaper in the background when needed)
+- **Command line:** every tool is also an `openpaper` command, named under each heading below (`openpaper get-screenshot --file-id … --node-id …`). Parameters become flags (`nodeId` → `--node-id`); `openpaper <tool> --help` lists them and `openpaper tools` lists the commands.
 
 Every file-scoped tool returns a first text item `{"file":{"id","name"},"contentHash":{"tokens"}}` followed by the result.
 
@@ -31,7 +32,7 @@ You MUST read the full guide before using the other tools: get_guide({ topic: "p
 
 ## `open_file`
 
-_App-level · readOnly_
+_App-level · readOnly_ · `openpaper open-file`
 
 Open an OpenPaper file by id or URL so later calls can target it. pageId only applies when the file is not already open; an open file never switches pages under the user. Returns the same payload as get_basic_info.
 
@@ -42,7 +43,7 @@ Open an OpenPaper file by id or URL so later calls can target it. pageId only ap
 
 ## `list_resources`
 
-_App-level · readOnly_
+_App-level · readOnly_ · `openpaper list-resources`
 
 Lists the files and folders on this computer. Every entry carries its type ("file" | "folder") and, unless it sits at the top level, a parentId. Files that are open in an editor come first — `open` = open in some editor tab, `active` = the tab in front of the user — followed by everything else, newest update first. Archived items are left out unless you pass includeArchived. Pass parentId to list one folder's contents; keep raising limit until truncated is gone before treating the list as complete.
 
@@ -54,7 +55,7 @@ Lists the files and folders on this computer. Every entry carries its type ("fil
 
 ## `create_file`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper create-file`
 
 Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. Call open_file with the returned id to start working in it.
 
@@ -66,7 +67,7 @@ Create a new file and return its id, name, folder and URL. Pass parentId to crea
 
 ## `create_folder`
 
-_App-level_
+_App-level_ · `openpaper create-folder`
 
 Create a folder in the file browser and return its id, name and folder. Pass parentId to nest it inside another folder; otherwise it goes at the top level. Names are trimmed and capped at 500 characters. Fill it with create_file({ parentId }) or move_resources.
 
@@ -77,7 +78,7 @@ Create a folder in the file browser and return its id, name and folder. Pass par
 
 ## `rename_resource`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper rename-resource`
 
 Renames a file or folder as shown in the file browser. Surrounding whitespace is trimmed and names are capped at 500 characters; an empty name changes nothing. The response echoes the saved name and the resource type.
 
@@ -88,7 +89,7 @@ Renames a file or folder as shown in the file browser. Surrounding whitespace is
 
 ## `archive_resources`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper archive-resources`
 
 Archive files and folders: they leave the file browser for its Archive, where the user can restore them or delete them for good. Archiving a folder archives everything inside it. Nothing is deleted; unarchive_resources brings items back, and list_resources only shows them with includeArchived. Every id is checked first: if one is unknown, nothing is archived. Returns the archived items (items archived already are listed separately).
 
@@ -98,7 +99,7 @@ Archive files and folders: they leave the file browser for its Archive, where th
 
 ## `unarchive_resources`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper unarchive-resources`
 
 Bring archived files and folders back into the file browser. Unarchiving a folder brings back everything inside it. An item whose folder is still archived (and isn't being unarchived too) moves to the top level. Every id is checked first: if one of them isn't archived, nothing changes. Returns the items with the folder each one ended up in.
 
@@ -108,7 +109,7 @@ Bring archived files and folders back into the file browser. Unarchiving a folde
 
 ## `move_resources`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper move-resources`
 
 Move files and folders into another folder, or to the top level with parentId "root". A folder moves with everything inside it, so pass a folder or items inside it, not both. Every id is checked first: if any of them can't move (unknown, or a folder moving into itself), nothing moves. Returns the moved items; items already in that folder are listed separately and left as they are.
 
@@ -119,7 +120,7 @@ Move files and folders into another folder, or to the top level with parentId "r
 
 ## `create_page`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper create-page`
 
 Add a page right after the page the user is viewing and return its id (reorder with arrange_pages). The user's view does not change; pass the returned pageId to other tools to work on the new page.
 
@@ -131,7 +132,7 @@ Add a page right after the page the user is viewing and return its id (reorder w
 
 ## `update_pages`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper update-pages`
 
 Rename pages, change their icons and/or their canvas color, several at once. Does not change which page the user is viewing.
 
@@ -142,7 +143,7 @@ Rename pages, change their icons and/or their canvas color, several at once. Doe
 
 ## `arrange_pages`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper arrange-pages`
 
 Reorder the page list and add or remove dividers (visual separators between groups of pages) in one call. Pass the complete new order. If an item is missing, repeated or unknown — which also happens when pages changed since you read the list — the call is rejected and nothing changes. Pages are never deleted and the user stays on their page. Returns the updated page list.
 
@@ -154,7 +155,7 @@ Reorder the page list and add or remove dividers (visual separators between grou
 
 ## `get_basic_info`
 
-_File-scoped (fileId optional) · readOnly_
+_File-scoped (fileId optional) · readOnly_ · `openpaper get-basic-info`
 
 Essential context about a design: file name, page name, node count, the page's artboards with sizes and canvas positions, the page list, font families in use and a compact list of design tokens. Call this first.
 - Without fileId the file the user is viewing is used; without pageId, the page they are viewing.
@@ -169,7 +170,7 @@ Essential context about a design: file name, page name, node count, the page's a
 
 ## `get_selection`
 
-_File-scoped (fileId optional) · readOnly_
+_File-scoped (fileId optional) · readOnly_ · `openpaper get-selection`
 
 The nodes the user currently has selected: ids, names, component types, sizes, positions and the artboard each belongs to. Without fileId the file the user is viewing is used.
 
@@ -179,7 +180,7 @@ The nodes the user currently has selected: ids, names, component types, sizes, p
 
 ## `get_node_info`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-node-info`
 
 Details about one node: size, visibility, lock state, parent, child ids, text (Text nodes), canvas position (worldX/worldY) and position inside its parent (x/y).
 - Nodes with an AI-generated image also report imageGeneration: status is "processing", "ready" or "error", and output is "raster" or "svg". Call again later to see whether generation is done.
@@ -193,7 +194,7 @@ Details about one node: size, visibility, lock state, parent, child ids, text (T
 
 ## `get_children`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-children`
 
 The direct children of a node: ids, names, component types, how many children each has, canvas position (worldX/worldY) and position inside the parent (x/y).
 - Positions are null when they depend on layout that has not been measured.
@@ -206,7 +207,7 @@ The direct children of a node: ids, names, component types, how many children ea
 
 ## `get_screenshot`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-screenshot`
 
 Capture a node as an image (base64 JPEG), automatically capped to fit model size limits. The default scale of 1 is enough to check layout, spacing and color; use scale 2 only to read small text or inspect fine detail. For more resolution, capture child nodes instead.
 
@@ -219,7 +220,7 @@ Capture a node as an image (base64 JPEG), automatically capped to fit model size
 
 ## `get_jsx`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-jsx`
 
 JSX for a node and its descendants, styled with Tailwind classes (default, with inline fallbacks) or with inline styles.
 
@@ -233,7 +234,7 @@ JSX for a node and its descendants, styled with Tailwind classes (default, with 
 
 ## `get_tree_summary`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-tree-summary`
 
 A compact, indented outline of a subtree.
 - One line per node with its component type, name, id and size; sizes show "?" when they depend on unmeasured layout.
@@ -248,7 +249,7 @@ A compact, indented outline of a subtree.
 
 ## `get_computed_styles`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-computed-styles`
 
 The CSS of one or more nodes as a map of nodeId → camelCase style object. Use it for exact values when writing code. Values bound to design tokens appear as var(--token-name).
 
@@ -259,7 +260,7 @@ The CSS of one or more nodes as a map of nodeId → camelCase style object. Use 
 
 ## `get_fill_image`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-fill-image`
 
 Returns a node's image fill as a base64 JPEG (downscaled to stay within API limits) plus metadata including the source URL of the full-resolution file. A missing node is an error; nodes without an image fill, SVG nodes (read those with get_jsx) and images still being generated return an explanatory message instead.
 
@@ -270,7 +271,7 @@ Returns a node's image fill as a base64 JPEG (downscaled to stay within API limi
 
 ## `find_nodes`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper find-nodes`
 
 Search for nodes by style, by text, or both — handy for locating every use of a color, token or phrase before changing them all. The whole file is searched unless you narrow it with pageId (a single page) or nodeId (a node plus its descendants; takes precedence over pageId). Pass `filters`, `textValue`, or both (all must match). Filters are { styleName, styleValue }: names are case-insensitive and dash-insensitive (background-color = backgroundColor); values are case-insensitive with `*` as a wildcard anchored to the whole value ("8px", "var(--color-*)", "*Inter*"). Color values match the same color in any notation, colors inside compound values, and color tokens that resolve to it. Returns up to 200 nodes with what matched.
 
@@ -284,7 +285,7 @@ Search for nodes by style, by text, or both — handy for locating every use of 
 
 ## `list_comment_threads`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper list-comment-threads`
 
 Summaries of the comment threads in this file. Each thread is attached to a node and consists of an opening message and its replies; its status is "open" or "resolved". By default only open threads are returned. Fetch a whole conversation with get_comment_thread, and once the design addresses a thread's feedback, mark it resolved with set_comment_thread_status.
 
@@ -307,7 +308,7 @@ Summaries of the comment threads in this file. Each thread is attached to a node
 
 ## `get_comment_thread`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-comment-thread`
 
 Full details of one comment thread: status, every message with reactions and attachments, the page and the pinned node. Works for any status. Use list_comment_threads first to find thread ids.
 
@@ -318,7 +319,7 @@ Full details of one comment thread: status, every message with reactions and att
 
 ## `list_comment_thread_authors`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper list-comment-thread-authors`
 
 People who have commented in this file (opened a thread or replied), each with userId, display name, how many threads and messages they wrote and when they were last active. Use it to look up the userId behind a name for list_comment_threads filters.
 
@@ -329,7 +330,7 @@ People who have commented in this file (opened a thread or replied), each with u
 
 ## `set_comment_thread_status`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper set-comment-thread-status`
 
 Mark a comment thread "resolved" once its feedback is fully addressed in the design, or "open" to reopen it if more work is needed.
 
@@ -341,7 +342,7 @@ Mark a comment thread "resolved" once its feedback is fully addressed in the des
 
 ## `get_font_family_info`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-font-family-info`
 
 Check whether font families are available (installed on this computer or on Google Fonts) and list every weight and style they offer. Call before your first typographic styling in a session.
 
@@ -352,7 +353,7 @@ Check whether font families are available (installed on this computer or on Goog
 
 ## `get_guide`
 
-_App-level · readOnly_
+_App-level · readOnly_ · `openpaper get-guide`
 
 Read a detailed guide. Call with topic "paper-mcp-instructions" before using the other tools for best results. Other topics: "mobile-status-bar", "figma-import", "image-generation", "shaders", "animation".
 
@@ -362,7 +363,7 @@ Read a detailed guide. Call with topic "paper-mcp-instructions" before using the
 
 ## `export`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper export`
 
 Export nodes to image or PDF files on the user's computer and return the file paths. Unless the user asks for something specific, keep the default export settings.
 
@@ -375,7 +376,7 @@ Export nodes to image or PDF files on the user's computer and return the file pa
 
 ## `export_combined_pdf`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper export-combined-pdf`
 
 Combines several nodes into one PDF with a page per node. Pages follow the nodes' placement on the canvas: rows from top to bottom, and left to right within a row. Choose this over export whenever a single combined PDF is wanted.
 
@@ -386,7 +387,7 @@ Combines several nodes into one PDF with a page per node. Pages follow the nodes
 
 ## `write_html`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper write-html`
 
 IMPORTANT: work in small steps. The user is watching the canvas while you design, so something new should appear every few seconds.
 Each call adds one visible piece — a header, a single list row, a group of buttons or a block of text. Build even a simple card in stages: its frame and heading first, then its rows one by one, then its footer.
@@ -421,7 +422,7 @@ Markup rules:
 
 ## `create_artboard`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper create-artboard`
 
 Create an artboard (a top-level frame) on the canvas and return its node id; then add content with write_html({ mode: "insert-children" }).
 - Set its size and look with styles. Artboards default to display: "flex", flexDirection: "column".
@@ -442,7 +443,7 @@ The device height is only a starting point to show what fits above the fold. Whe
 
 ## `delete_nodes`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper delete-nodes`
 
 Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node because you think it has the wrong parent, confirm with get_node_info first.
 
@@ -453,7 +454,7 @@ Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node
 
 ## `set_text_content`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper set-text-content`
 
 Change the text of one or more Text nodes (component type "Text" only). Use it instead of write_html replace when only the copy changes. Supports batches.
 - textContent sets plain text: any mixed styles in the node are removed.
@@ -466,7 +467,7 @@ Change the text of one or more Text nodes (component type "Text" only). Use it i
 
 ## `update_shader`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper update-shader`
 
 OpenPaper extension. Change the settings of shader layers (GPU effects created with <x-shader> — see get_guide({ topic: "shaders" })). Each update names a shader node and gives a preset to apply and/or params to change; null removes a param (switching an optional group such as grain off). Returns the resulting params. Size, radius, opacity and background are ordinary CSS: use update_styles for those.
 
@@ -477,7 +478,7 @@ OpenPaper extension. Change the settings of shader layers (GPU effects created w
 
 ## `rename_nodes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper rename-nodes`
 
 Rename layers (the names shown in the layer tree). Names longer than 200 characters are truncated. Supports batches.
 
@@ -488,7 +489,7 @@ Rename layers (the names shown in the layer tree). Names longer than 200 charact
 
 ## `update_styles`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper update-styles`
 
 Change styles on one or more nodes — the tool for targeted style edits. Design tokens work as CSS variables. Supports batches.
 - Setting top / left on an artboard moves it on the canvas.
@@ -503,7 +504,7 @@ Change styles on one or more nodes — the tool for targeted style edits. Design
 
 ## `duplicate_nodes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper duplicate-nodes`
 
 Duplicate nodes, including all their descendants. Duplicated artboards are placed in an empty area so they don't overlap. Returns the source and new ids plus descendantIdMap, mapping every original descendant id to its copy — since you know the source structure, you can edit the copies right away without re-reading them.
 
@@ -514,7 +515,7 @@ Duplicate nodes, including all their descendants. Duplicated artboards are place
 
 ## `move_nodes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper move-nodes`
 
 Reorders or reparents existing layers. Ids are preserved, so any ids you already hold stay valid — use this rather than duplicating and deleting, or rewriting HTML, when the content itself isn't changing.
 Each move has one of two shapes:
@@ -529,7 +530,7 @@ Moves run in order, and each sees the result of the previous ones.
 
 ## `finish_working_on_nodes`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper finish-working-on-nodes`
 
 You MUST call this when you are done. It removes the "working" indicator from the artboards you edited.
 Call it without arguments to release every indicator, or pass artboard ids to release only some — prefer passing ids so you play well with other agents.
@@ -541,7 +542,7 @@ Call it without arguments to release every indicator, or pass artboard ids to re
 
 ## `get_tokens`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-tokens`
 
 List the file's design tokens (colors, spacing, typography, …).
 
@@ -554,7 +555,7 @@ List the file's design tokens (colors, spacing, typography, …).
 
 ## `create_tokens`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper create-tokens`
 
 Adds design tokens. Give each one a type, a name — the complete CSS custom property, such as "--color-primary" — and a value; a value of var(--another-token) makes it an alias. The result has one entry per token: { name, result: "created" } or { name, result: "error", message }. Tokens keep the order you create them in, so add semantic colors (neutrals, then primary, secondary and accent) before raw palette colors, and type sizes from small to large.
 
@@ -565,7 +566,7 @@ Adds design tokens. Give each one a type, a name — the complete CSS custom pro
 
 ## `set_tokens`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper set-tokens`
 
 Changes or removes existing tokens, identified by their complete CSS variable name. Every entry needs name; newName, value and delete are optional.
 - Rename: set newName.
@@ -580,7 +581,7 @@ Returns one result per entry; per-entry errors are reported in the results.
 
 ## `get_keyframes`
 
-_File-scoped · readOnly_
+_File-scoped · readOnly_ · `openpaper get-keyframes`
 
 OpenPaper extension. The file's CSS @keyframes animations, each with its CSS and the layers that play it (through their animation style). Also lists animation names layers use that no keyframes define. See get_guide({ topic: "animation" }).
 
@@ -591,7 +592,7 @@ OpenPaper extension. The file's CSS @keyframes animations, each with its CSS and
 
 ## `set_keyframes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper set-keyframes`
 
 OpenPaper extension. Create, change, rename or delete the file's @keyframes; layers play them through their animation style (update_styles: {"animation": "rise 600ms ease-out both"}).
 - Create or change: name and css, e.g. { "name": "rise", "css": "from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none }" } (a whole "@keyframes rise { … }" rule works too).
@@ -606,7 +607,7 @@ Returns one result per entry.
 
 ## `duplicate_page`
 
-_File-scoped_
+_File-scoped_ · `openpaper duplicate-page`
 
 OpenPaper extension. Copy a page with everything on it. The copy goes right after the original in the page list, with new node ids; the user's view doesn't change. Returns the new page's id and name (read its contents with get_basic_info({ pageId })).
 
@@ -618,7 +619,7 @@ OpenPaper extension. Copy a page with everything on it. The copy goes right afte
 
 ## `delete_pages`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper delete-pages`
 
 OpenPaper extension. Delete pages with everything on them, or dividers from the page list. The user can undo it. A file keeps at least one page. Someone viewing a deleted page moves to another one. Only delete pages the user asked you to remove. Returns the page list that's left.
 
@@ -629,7 +630,7 @@ OpenPaper extension. Delete pages with everything on them, or dividers from the 
 
 ## `group_nodes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper group-nodes`
 
 OpenPaper extension. Wrap layers that share a parent in a new frame, placed where the first of them was. Ids stay valid.
 - In a flex layout the frame lays them out the way their parent did (same direction and gap).
@@ -645,7 +646,7 @@ Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4
 
 ## `ungroup_nodes`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper ungroup-nodes`
 
 OpenPaper extension. Remove frames but keep what's in them: each frame's children take its place in its parent (keeping their positions on a freeform canvas), and the frame is deleted. Only Frame layers can be ungrouped. Returns the ids of the layers that were inside.
 
@@ -656,7 +657,7 @@ OpenPaper extension. Remove frames but keep what's in them: each frame's childre
 
 ## `set_node_properties`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper set-node-properties`
 
 OpenPaper extension. Change layer settings that aren't CSS, on several layers at once:
 - isVisible: false hides a layer, like the eye in the layer list (it stays in the file, marked hidden); true shows it again.
@@ -670,7 +671,7 @@ OpenPaper extension. Change layer settings that aren't CSS, on several layers at
 
 ## `create_comment_thread`
 
-_File-scoped_
+_File-scoped_ · `openpaper create-comment-thread`
 
 OpenPaper extension. Start a comment thread for the user to read in the comments panel and on the canvas: a note, a question or a review finding, pinned to a layer or to a spot on a page. It is signed with your name. Returns the thread id (reply_to_comment_thread adds to it).
 
@@ -684,7 +685,7 @@ OpenPaper extension. Start a comment thread for the user to read in the comments
 
 ## `reply_to_comment_thread`
 
-_File-scoped_
+_File-scoped_ · `openpaper reply-to-comment-thread`
 
 OpenPaper extension. Reply in a comment thread, signed with your name: answer the user's question, or say how you addressed their feedback (then mark it resolved with set_comment_thread_status). Works on open and resolved threads.
 
@@ -696,7 +697,7 @@ OpenPaper extension. Reply in a comment thread, signed with your name: answer th
 
 ## `undo`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper undo`
 
 OpenPaper extension. Undo your most recent change to this file, the way the user's Undo works for theirs. Only changes you made in this session are undone, newest first; the user's edits and other agents' are never touched. Call it again to step further back; redo brings a change back.
 
@@ -706,7 +707,7 @@ OpenPaper extension. Undo your most recent change to this file, the way the user
 
 ## `redo`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper redo`
 
 OpenPaper extension. Redo the change you last undid in this file with undo. Making a new change after an undo ends what can be redone.
 
@@ -716,7 +717,7 @@ OpenPaper extension. Redo the change you last undid in this file with undo. Maki
 
 ## `get_version_history`
 
-_File-scoped (fileId optional) · readOnly_
+_File-scoped (fileId optional) · readOnly_ · `openpaper get-version-history`
 
 OpenPaper extension. The design's version control: where its folder and repository are, the branch, uncommitted changes (in the design's terms, like Page “Home”), commits not pushed or not pulled yet, the branches, and the commits that changed the design, newest first (hash, message, author, date, pushed). Says tracked: false for a file that isn't under version control.
 
@@ -728,7 +729,7 @@ OpenPaper extension. The design's version control: where its folder and reposito
 
 ## `start_version_control`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper start-version-control`
 
 OpenPaper extension. Put this design under version control: it is kept as a folder in a Git repository (rewritten a moment after each edit), and save_version commits it. Only do this when the user asks. Give exactly one of:
 - folder: a folder on this computer. Inside a Git repository (a code project, say) the design joins that repository and its branches; anywhere else the folder becomes a new repository. The first version is committed; it is pushed only with push: true, when the repository has a remote.
@@ -743,7 +744,7 @@ OpenPaper extension. Put this design under version control: it is kept as a fold
 
 ## `save_version`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper save-version`
 
 OpenPaper extension. Commit the design as it is now, with a message saying what changed (like a Git commit message). Only the design's folder is committed, even in a code project. push: true also pushes the branch, which publishes it: do that only when the user asked. A warning says when the commit worked but the push didn't.
 
@@ -755,7 +756,7 @@ OpenPaper extension. Commit the design as it is now, with a message saying what 
 
 ## `sync_versions`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper sync-versions`
 
 OpenPaper extension. push sends this branch's commits to the remote (that publishes them: only when the user asks). pull brings in the remote's new commits on this branch and shows them on the canvas; it needs the design's changes committed first, and only fast-forwards (diverged branches are left for the user to merge).
 
@@ -766,7 +767,7 @@ OpenPaper extension. push sends this branch's commits to the remote (that publis
 
 ## `switch_branch`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper switch-branch`
 
 OpenPaper extension. Switch the design's repository to another branch and show that branch's version of the design. create: true makes a new branch from the current one and takes uncommitted changes along; switching to an existing branch needs them committed first. In a code project this switches the whole repository, code included, so only do it when the user asks. get_version_history lists the branches.
 
@@ -778,7 +779,7 @@ OpenPaper extension. Switch the design's repository to another branch and show t
 
 ## `restore_version`
 
-_File-scoped · destructive, consequential_
+_File-scoped · destructive, consequential_ · `openpaper restore-version`
 
 OpenPaper extension. Put an earlier version of the design (a commit from get_version_history) back on the canvas, as one change the user can undo. It is not committed: save it with save_version to keep it. Or pass discardChanges: true to go back to the last commit, dropping every change not committed yet (comments included).
 
@@ -790,7 +791,7 @@ OpenPaper extension. Put an earlier version of the design (a commit from get_ver
 
 ## `stop_version_control`
 
-_File-scoped · destructive_
+_File-scoped · destructive_ · `openpaper stop-version-control`
 
 OpenPaper extension. Stop keeping this design under version control. Its folder, the repository and its history stay as they are; OpenPaper just stops writing the design there. Only do this when the user asks.
 
@@ -800,7 +801,7 @@ OpenPaper extension. Stop keeping this design under version control. Its folder,
 
 ## `open_design_folder`
 
-_App-level_
+_App-level_ · `openpaper open-design-folder`
 
 OpenPaper extension. Open a design kept as a folder on this computer (the folder with an openpaper.json, e.g. in a cloned repository, or a code project with one design in it) as a file in OpenPaper, under version control from there. If it's open already, that file is returned. Then call open_file with the fileId.
 
@@ -810,13 +811,13 @@ OpenPaper extension. Open a design kept as a folder on this computer (the folder
 
 ## `list_live_sites`
 
-_App-level · readOnly_
+_App-level · readOnly_ · `openpaper list-live-sites`
 
 OpenPaper extension. List the live sites in OpenPaper: the user's own running web apps (dev servers) that they open in OpenPaper to point at elements and have its built-in agent change the code. Each has the URL it runs at, the project folder its code is in, and the editor URL that opens it. Most recently opened first.
 
 ## `add_live_site`
 
-_App-level_
+_App-level_ · `openpaper add-live-site`
 
 OpenPaper extension. Add a live site: a web app the user runs locally (its dev server URL) and the project folder its code is in. It then appears on OpenPaper's home screen; the user opens it from there or with the returned editorUrl. The dev server doesn't need to be running yet. Adding the same URL and folder again returns the existing site.
 
@@ -828,7 +829,7 @@ OpenPaper extension. Add a live site: a web app the user runs locally (its dev s
 
 ## `update_live_site`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper update-live-site`
 
 OpenPaper extension. Change a live site's URL, project folder or name. Pass only what changes.
 
@@ -841,7 +842,7 @@ OpenPaper extension. Change a live site's URL, project folder or name. Pass only
 
 ## `remove_live_site`
 
-_App-level · destructive_
+_App-level · destructive_ · `openpaper remove-live-site`
 
 OpenPaper extension. Take a live site out of OpenPaper, with the built-in agent's chat about it. The project folder, its files and the dev server are left as they are.
 

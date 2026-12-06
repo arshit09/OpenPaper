@@ -40,6 +40,7 @@ It speaks the same MCP tool set as [Paper](https://paper.design) — the same na
 - Live sites: open the site you're building from its dev server, click any element, and Claude Code edits your project's code while the page reloads in place
 - Voice input: talk to the agent instead of typing. Speech is transcribed on your computer (NVIDIA Parakeet, a one-time 661 MB download), never in the cloud
 - Paper-compatible MCP server: Streamable HTTP at `http://127.0.0.1:29880/mcp` **and** stdio via `openpaper mcp` (auto-starts the app)
+- Every MCP tool is also a command (`openpaper get-screenshot …`), for scripts and agents that only have a shell
 - Agents see the canvas: `get_screenshot` renders through headless Chrome/Edge — pixel-identical to the editor
 - `get_jsx` uses Tailwind CSS v4's own canonicalizer for idiomatic utility classes
 - Live presence: working indicators on the artboards an agent touches, write/edit highlights, an activity feed of every tool call
@@ -187,6 +188,32 @@ Edit the site you're actually building, not a mock-up of it. On the home screen,
 | | Live sites: `list_live_sites`, `add_live_site`, `update_live_site`, `remove_live_site` |
 
 Full reference: [docs/mcp-tools.md](docs/mcp-tools.md).
+
+## Command line
+
+Every MCP tool is also an `openpaper` command, for scripts, CI and agents that only have a shell. A command starts
+OpenPaper in the background when it isn't running, and works on the same files you see in the editor.
+
+```bash
+openpaper tools                          # every tool, by group
+openpaper write-html --help              # one tool's parameters
+openpaper list-resources                 # your files; the one open in front of you is marked active
+openpaper create-file --name "Pricing"
+openpaper create-artboard --file-id <file> --name Card --styles '{"width":"400px","height":"300px"}'
+openpaper write-html --file-id <file> --target-node-id <artboard> --mode insert-children --html-file card.html
+openpaper get-screenshot --file-id <file> --node-id <artboard> --out shots/
+openpaper undo --file-id <file>          # takes back the last command's change
+```
+
+- Parameters are flags: `nodeId` is `--node-id`. Lists repeat the flag (`--node-ids a --node-ids b`) or take a JSON
+  array; objects take JSON; switches are `--push` and `--no-push`. Tool names work with dashes or underscores.
+- `--<name>-file <path>` reads any parameter from a file, and `-` from standard input. Use it for HTML and JSON, which
+  shells mangle (on Windows, `openpaper.cmd` breaks `<` and `>` in arguments). `--input` takes every parameter as one
+  JSON object, the way MCP clients send them.
+- Results print as JSON. Images (`get-screenshot`, `get-fill-image`) are saved as files, in the current folder or
+  where `--out` says. `--raw` prints the whole MCP result. A failed call exits with code 1 and says why on stderr.
+- The editor shows the CLI as one agent, *OpenPaper CLI*. Its commands share a session, so `openpaper undo` takes
+  back the last command's change, even when it ran in another terminal.
 
 ## Shaders
 

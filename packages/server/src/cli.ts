@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
+import { CLI_COMMANDS } from './cli-commands.ts';
 import { HARNESSES, installHarness, isHarnessId, uninstallHarness } from './harness.ts';
 import { MCP_PATH, SHUTDOWN_PATH } from '@openpaper/core';
 import { DEFAULT_PORT, resolvePaths } from './paths.ts';
@@ -10,6 +11,7 @@ import { VERSION } from './version.ts';
 const HELP = `OpenPaper ${VERSION} — open-source, AI-first design canvas with a Paper-compatible MCP server
 
 Usage: openpaper <command> [options]
+       openpaper <tool> [--parameter value ...]
 
 Commands:
   start                 Start the server in the background (if needed) and open the editor
@@ -20,6 +22,9 @@ Commands:
   status                Show whether the server is running
   stop                  Stop the running server
   doctor                Check your setup
+  tools                 List the design tools: everything agents can do over MCP, as commands
+  <tool>                Run one, such as \`openpaper list-resources\`; \`openpaper <tool> --help\` shows its
+                        parameters. It starts the server in the background when needed.
 
 Options:
   --port <n>            Server port (default ${DEFAULT_PORT})
@@ -71,12 +76,25 @@ function mcpLaunch() {
 }
 
 async function main() {
-  const { command, positionals, flags } = parseArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const { command, positionals, flags } = parseArgs(argv);
   const paths = resolvePaths();
   const port = flags.port ? Number(flags.port) : undefined;
 
   if (flags.version) return console.log(VERSION);
-  if (flags.help || !command || command === 'help') return console.log(HELP);
+  if (!command || (command === 'help' && !positionals.length)) return console.log(HELP);
+
+  // Design tools: `openpaper tools`, `openpaper help <tool>` and `openpaper <tool> …`.
+  if (command === 'tools' || command === 'help' || !CLI_COMMANDS.has(command)) {
+    const tools = await import('./tools/command-line.ts');
+    const rest = argv.filter((_, i) => i !== argv.indexOf(command));
+    if (command === 'tools') process.exitCode = tools.toolsCommand(rest);
+    else if (command !== 'help') process.exitCode = await tools.runToolCommand(command, rest, { paths });
+    else if (CLI_COMMANDS.has(positionals[0]!)) console.log(HELP);
+    else process.exitCode = await tools.runToolCommand(positionals[0]!, ['--help'], { paths });
+    return;
+  }
+  if (flags.help) return console.log(HELP);
 
   switch (command) {
     case 'serve': {

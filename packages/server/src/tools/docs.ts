@@ -1,5 +1,6 @@
 import { MCP_PATH } from '@openpaper/core';
 import { DEFAULT_PORT } from '../paths.ts';
+import { commandName } from './command-line.ts';
 import { mcpToolList, TOOLS } from './definitions.ts';
 import { SERVER_INSTRUCTIONS } from './guides.ts';
 
@@ -31,6 +32,7 @@ Generated from the tool definitions in \`packages/server/src/tools/\` (\`npx tsx
 
 - **Streamable HTTP:** \`http://127.0.0.1:${DEFAULT_PORT}${MCP_PATH}\` (while OpenPaper is running)
 - **stdio:** \`openpaper mcp\` (starts OpenPaper in the background when needed)
+- **Command line:** every tool is also an \`openpaper\` command, named under each heading below (\`openpaper get-screenshot --file-id … --node-id …\`). Parameters become flags (\`nodeId\` → \`--node-id\`); \`openpaper <tool> --help\` lists them and \`openpaper tools\` lists the commands.
 
 Every file-scoped tool returns a first text item \`{"file":{"id","name"},"contentHash":{"tokens"}}\` followed by the result.
 
@@ -50,7 +52,7 @@ ${SERVER_INSTRUCTIONS}
     .filter(([, v]) => v)
     .map(([k]) => k.replace(/Hint$/, ''))
     .join(', ');
-  md += `## \`${def.name}\`\n\n_${def.scope === 'app' ? 'App-level' : def.scope === 'file' ? 'File-scoped' : 'File-scoped (fileId optional)'}${hints ? ` · ${hints}` : ''}_\n\n${def.description}\n\n`;
+  md += `## \`${def.name}\`\n\n_${def.scope === 'app' ? 'App-level' : def.scope === 'file' ? 'File-scoped' : 'File-scoped (fileId optional)'}${hints ? ` · ${hints}` : ''}_ · \`openpaper ${commandName(def.name)}\`\n\n${def.description}\n\n`;
   const props = Object.entries(schema.properties ?? {});
   if (props.length) {
     md += '| Parameter | Type | Required | Description |\n|---|---|---|---|\n';
