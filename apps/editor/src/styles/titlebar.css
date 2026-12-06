@@ -1,0 +1,197 @@
+/* The Windows app's title bar (TitleBar.tsx), above every view. In a browser there's none, and the view fills the page. */
+.op-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+}
+.op-shell-body {
+  grid-row: 2;
+  min-width: 0;
+  min-height: 0;
+}
+
+.op-titlebar {
+  grid-row: 1;
+  /* Above dialogs and their backdrops: the window can always be moved, minimized and closed. */
+  position: relative;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-left: 12px;
+  background: var(--op-bg);
+  border-bottom: 1px solid var(--op-border);
+  color: var(--op-text);
+  font-family: var(--op-font);
+  user-select: none;
+  cursor: default;
+}
+.op-titlebar > span:first-child {
+  flex-shrink: 0;
+}
+.op-titlebar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--op-text-2);
+}
+.op-titlebar-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* Windows' buttons: full height and flush with the corner, so throwing the pointer there still hits Close. */
+.op-titlebar-controls {
+  display: flex;
+  height: 100%;
+}
+.op-titlebar-ctl {
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--op-text);
+  font: 10px/1 'Segoe Fluent Icons', 'Segoe MDL2 Assets';
+  cursor: default;
+}
+.op-titlebar-ctl:hover {
+  background: var(--op-hover);
+}
+.op-titlebar-ctl:active {
+  background: var(--op-active);
+}
+.op-titlebar-ctl.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.op-titlebar-ctl.close:active {
+  background: #b3271a;
+  color: #ffffff;
+}
+.op-titlebar.inactive .op-titlebar-title,
+.op-titlebar.inactive .op-titlebar-ctl:not(:hover) {
+  color: var(--op-text-3);
+}
+.op-titlebar.inactive > span:first-child {
+  opacity: 0.5;
+}
+
+/* ---------- Update ---------- */
+.op-titlebar-update-box {
+  position: relative;
+}
+.op-titlebar-update {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  font: 500 12px/1 var(--op-font);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--op-fast) ease;
+}
+.op-titlebar-update.primary {
+  background: var(--op-accent);
+  color: var(--op-accent-text);
+}
+.op-titlebar-update.primary:hover:not(:disabled) {
+  background: var(--op-accent-hover);
+}
+.op-titlebar-update.primary:active:not(:disabled) {
+  background: var(--op-accent-press);
+}
+.op-titlebar-update.quiet {
+  background: var(--op-panel-2);
+  color: var(--op-text-2);
+  box-shadow: inset 0 0 0 1px var(--op-border);
+  font-variant-numeric: tabular-nums;
+}
+.op-titlebar-update.quiet:hover {
+  background: var(--op-hover);
+}
+.op-titlebar-update.failed {
+  color: var(--op-danger);
+}
+.op-titlebar-update:disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.op-titlebar-ring {
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+.op-titlebar-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+.op-titlebar-ring circle:first-child {
+  stroke: var(--op-border-strong);
+}
+.op-titlebar-ring circle:last-child {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.op-titlebar-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 296px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--op-panel);
+  border: 1px solid var(--op-border);
+  box-shadow: var(--op-shadow);
+  font-size: 12px;
+  user-select: text;
+  cursor: auto;
+}
+.op-titlebar-pop-title {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.op-titlebar-pop-text {
+  margin: 6px 0 12px;
+  color: var(--op-text-2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.op-titlebar-pop-error {
+  color: var(--op-danger);
+}
+.op-titlebar-pop-bar {
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 99px;
+  background: var(--op-panel-2);
+  box-shadow: inset 0 0 0 1px var(--op-border);
+  overflow: hidden;
+}
+.op-titlebar-pop-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--op-accent);
+  transition: width 0.25s linear;
+}
+.op-titlebar-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.op-titlebar-pop-actions a.op-btn {
+  color: inherit;
+  text-decoration: none;
+}

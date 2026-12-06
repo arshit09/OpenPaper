@@ -4,7 +4,8 @@
 //! and installs it for the current user (no admin rights) under %LOCALAPPDATA%\Programs\OpenPaper, with
 //! Start menu and desktop shortcuts and an Apps & Features entry. A copy of it in the install folder,
 //! "Uninstall OpenPaper.exe", removes OpenPaper again (`--uninstall`). The app runs a newer release's Setup with
-//! `--update --dir <install>` to update in place: no questions, then OpenPaper opens again.
+//! `--update --dir <install>` to update in place: no questions, then OpenPaper opens again. With
+//! `--archive <zip>` it installs a zip the app downloaded already, described by the release.json beside it.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -28,6 +29,8 @@ struct Mode {
     update: bool,
     /// The install to remove (uninstall mode) or update (update mode).
     dir: Option<PathBuf>,
+    /// Update mode: the release the app downloaded already, so there's nothing to fetch.
+    archive: Option<PathBuf>,
 }
 
 #[derive(Serialize)]
@@ -51,6 +54,12 @@ fn main() {
         .position(|a| a == "--dir")
         .and_then(|i| args.get(i + 1))
         .map(|d| std::path::absolute(d).unwrap_or_else(|_| PathBuf::from(d)));
+    let archive = args
+        .iter()
+        .position(|a| a == "--archive")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from)
+        .filter(|_| updating);
     // Work from %TEMP%: started from inside the install (its uninstaller, or by the app, whose working folder it
     // is), Setup and its browser processes would keep that folder open, and Windows can't move or delete it then.
     let _ = std::env::set_current_dir(std::env::temp_dir());
@@ -81,7 +90,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Mode { uninstall: uninstalling, update: updating, dir })
+        .manage(Mode { uninstall: uninstalling, update: updating, dir, archive })
         .invoke_handler(tauri::generate_handler![setup_info, fetch_release, pick_folder, install, cancel, launch, uninstall])
         .setup(move |app| {
             build_window(app.handle(), data_dir.clone())?;
@@ -170,7 +179,11 @@ fn setup_info(mode: State<'_, Mode>) -> SetupInfo {
 }
 
 #[tauri::command]
-async fn fetch_release() -> Result<Release, String> {
+async fn fetch_release(mode: State<'_, Mode>) -> Result<Release, String> {
+    // Updating to what the app downloaded: that release, even if a newer one is out by now.
+    if let Some(release) = mode.archive.as_deref().and_then(install::prepared_release) {
+        return Ok(release);
+    }
     install::fetch_release().await
 }
 
@@ -189,8 +202,9 @@ async fn pick_folder(app: AppHandle, current: String) -> Option<String> {
 }
 
 #[tauri::command]
-async fn install(dir: String, desktop: bool, release: Release, progress: Channel<Progress>) -> Result<String, String> {
-    install::run(PathBuf::from(dir), desktop, release, progress).await.map(|dir| dir.display().to_string())
+async fn install(mode: State<'_, Mode>, dir: String, desktop: bool, release: Release, progress: Channel<Progress>) -> Result<String, String> {
+    let archive = mode.archive.clone();
+    install::run(PathBuf::from(dir), desktop, release, archive, progress).await.map(|dir| dir.display().to_string())
 }
 
 #[tauri::command]

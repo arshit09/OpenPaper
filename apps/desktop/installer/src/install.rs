@@ -82,6 +82,12 @@ fn offline(error: reqwest::Error) -> String {
     format!("Couldn't reach {host}. Check your internet connection and try again.")
 }
 
+/// The release a zip the app downloaded belongs to: the release.json the app wrote beside it.
+pub fn prepared_release(archive: &Path) -> Option<Release> {
+    let text = fs::read_to_string(archive.parent()?.join("release.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 pub async fn fetch_release() -> Result<Release, String> {
     let url = common::manifest_url();
     let base = reqwest::Url::parse(&url).map_err(|e| format!("The release address isn't valid ({url}): {e}"))?;
@@ -95,18 +101,28 @@ pub async fn fetch_release() -> Result<Release, String> {
     Ok(release)
 }
 
-/// Install `release` into `dir`. Resolves with the folder it went into.
-pub async fn run(dir: PathBuf, desktop: bool, release: Release, progress: Channel<Progress>) -> Result<PathBuf, String> {
+/// Install `release` into `dir`, from `prepared` when that's its zip (the app downloaded it), or else downloading it.
+/// Resolves with the folder it went into.
+pub async fn run(dir: PathBuf, desktop: bool, release: Release, prepared: Option<PathBuf>, progress: Channel<Progress>) -> Result<PathBuf, String> {
     CANCEL.store(false, Ordering::SeqCst);
     let dir = with_app_folder(&dir);
     let has_files = fs::read_dir(&dir).is_ok_and(|mut entries| entries.next().is_some());
     if has_files && !looks_like_install(&dir) {
         return Err(format!("{} already has other files in it. Choose another folder.", dir.display()));
     }
+    let prepared = match prepared {
+        Some(path) => {
+            let _ = progress.send(Progress::Verify);
+            let expected = release.clone();
+            tauri::async_runtime::spawn_blocking(move || matches(&path, &expected).then_some(path)).await.ok().flatten()
+        }
+        None => None,
+    };
     let downloads = std::env::temp_dir().join("OpenPaper-Setup");
     fs::create_dir_all(&downloads).map_err(|e| e.to_string())?;
-    let archive = downloads.join(format!("OpenPaper-{}-windows-x64.zip", release.version));
-    let result = match download(&release, &archive, &progress).await {
+    let archive = prepared.clone().unwrap_or_else(|| downloads.join(format!("OpenPaper-{}-windows-x64.zip", release.version)));
+    let fetched = if prepared.is_some() { Ok(()) } else { download(&release, &archive, &progress).await };
+    let result = match fetched {
         Ok(()) => {
             let (target, archive) = (dir.clone(), archive.clone());
             tauri::async_runtime::spawn_blocking(move || put_in_place(&target, &archive, desktop, &release, &progress))
@@ -115,9 +131,26 @@ pub async fn run(dir: PathBuf, desktop: bool, release: Release, progress: Channe
         }
         Err(e) => Err(e),
     };
-    let _ = fs::remove_file(&archive);
+    // The app's download stays until the update worked, so trying again doesn't download it again.
+    if prepared.is_none() || result.is_ok() {
+        let _ = fs::remove_file(&archive);
+    }
     let _ = fs::remove_dir(&downloads); // only when empty
     result.map(|_| dir)
+}
+
+/// Whether the file at `path` is the release's zip: its size and SHA-256 match.
+fn matches(path: &Path, release: &Release) -> bool {
+    let Ok(file) = File::open(path) else { return false };
+    if file.metadata().map(|m| m.len()).ok() != Some(release.size) {
+        return false;
+    }
+    let mut hasher = Sha256::new();
+    if io::copy(&mut BufReader::with_capacity(1 << 20, file), &mut hasher).is_err() {
+        return false;
+    }
+    let digest: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    digest.eq_ignore_ascii_case(release.sha256.trim())
 }
 
 async fn download(release: &Release, to: &Path, progress: &Channel<Progress>) -> Result<(), String> {

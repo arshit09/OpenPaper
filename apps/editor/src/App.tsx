@@ -5,6 +5,7 @@ import { SiteView } from './site/SiteView.tsx';
 import { Toasts } from './ui/Toasts.tsx';
 import { SettingsDialog } from './ui/SettingsDialog.tsx';
 import { UpdateNotice } from './ui/UpdateNotice.tsx';
+import { TitleBar } from './ui/TitleBar.tsx';
 import { toast, useEditor } from './state/store.ts';
 import { closeFile, exitVersion, navigateTo, showVersion } from './sync/session.ts';
 
@@ -50,7 +51,12 @@ export function App() {
 
   return (
     <>
-      {route.name === 'file' ? <EditorView /> : route.name === 'site' ? <SiteView key={route.siteId} siteId={route.siteId} /> : <Home />}
+      <div className="op-shell">
+        <TitleBar />
+        <div className="op-shell-body">
+          {route.name === 'file' ? <EditorView /> : route.name === 'site' ? <SiteView key={route.siteId} siteId={route.siteId} /> : <Home />}
+        </div>
+      </div>
       {showSettings && <SettingsDialog />}
       <UpdateNotice />
       <Toasts />

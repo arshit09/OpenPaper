@@ -20,6 +20,8 @@
   --solid: #111111;
   --solid-text: #ffffff;
   --bevel: inset 0 4px 4px -2px rgba(255, 255, 255, 0.22), inset 0 -4px 4px -2px rgba(0, 0, 0, 0.35);
+  --ctl-hover: rgba(0, 0, 0, 0.06);
+  --ctl-press: rgba(0, 0, 0, 0.1);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -31,6 +33,8 @@
     --solid: #ffffff;
     --solid-text: #111111;
     --bevel: inset 0 4px 4px -2px rgba(255, 255, 255, 0.6), inset 0 -4px 4px -2px rgba(0, 0, 0, 0.18);
+    --ctl-hover: rgba(255, 255, 255, 0.08);
+    --ctl-press: rgba(255, 255, 255, 0.12);
     color-scheme: dark;
   }
 }
@@ -40,12 +44,73 @@ body {
   margin: 0;
 }
 body {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   background: var(--bg);
   color: var(--text);
   font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
+}
+/* The title bar, the same as the editor's: 32px, the mark and name on the left, Windows' buttons on the right. */
+.titlebar {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding-left: 12px;
+  gap: 8px;
+}
+.titlebar-mark {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.titlebar-mark .front {
+  fill: var(--text);
+}
+.titlebar-mark .fold {
+  fill: var(--fold);
+}
+.titlebar-title {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.titlebar-controls {
+  display: flex;
+  height: 100%;
+  margin-left: auto;
+}
+.ctl {
+  width: 46px;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  font: 10px/1 'Segoe Fluent Icons', 'Segoe MDL2 Assets';
+  cursor: default;
+}
+.ctl:hover {
+  background: var(--ctl-hover);
+}
+.ctl:active {
+  background: var(--ctl-press);
+}
+.ctl.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.ctl.close:active {
+  background: #b3271a;
+  color: #ffffff;
+}
+.inactive .titlebar-title,
+.inactive .ctl:not(:hover) {
+  color: var(--fold);
+}
+.inactive .titlebar-mark {
+  opacity: 0.5;
 }
 .splash {
   height: 100%;

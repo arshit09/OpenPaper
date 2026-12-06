@@ -41,7 +41,7 @@ pub fn show(app: &AppHandle, data_dir: &Path, version: &str, notes: &str) -> Res
         let action = args.ok().ok().and_then(|a| a.cast::<ToastActivatedEventArgs>().ok()).and_then(|a| a.Arguments().ok());
         crate::show(&app);
         if action.is_some_and(|a| a == "update") {
-            crate::update::start(&app);
+            crate::update::install(&app);
         }
         Ok(())
     });

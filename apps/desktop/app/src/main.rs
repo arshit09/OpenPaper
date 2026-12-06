@@ -4,6 +4,9 @@
 //! `node\node.exe server\cli.js serve` when it isn't), then loads the editor from it. Closing the window
 //! hides it to the tray so agents connected over MCP keep working; Quit in the tray stops everything.
 //! It checks for a newer release at launch and every few hours (see update.rs).
+//!
+//! The window has no Windows title bar: the splash and the editor draw their own, with the window buttons and the
+//! update button. An older editor (from a server that was already running) can't, so it gets the Windows one back.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -16,6 +19,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::sync::Mutex;
 
 use openpaper_common as common;
+use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
@@ -31,6 +35,12 @@ static SERVER_PORT: AtomicU16 = AtomicU16::new(0);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 /// The window is in the tray or minimized, and the editor was told it isn't on screen.
 static BACKGROUND: AtomicBool = AtomicBool::new(false);
+/// The editor draws the title bar (the window has no Windows one).
+static CUSTOM_FRAME: AtomicBool = AtomicBool::new(true);
+/// Last told to the editor, which shows Restore instead of Maximize then.
+static MAXIMIZED: AtomicBool = AtomicBool::new(false);
+/// The server port whose editor may use the title bar's commands.
+static EDITOR_ALLOWED: AtomicU16 = AtomicU16::new(0);
 
 /// Server start-up, which runs alongside the window opening rather than after it.
 const STARTING: u8 = 1;
@@ -62,10 +72,12 @@ fn main() {
         }))
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+                // Whether there's a Windows title bar is for the editor to say, not the last session.
+                .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE & !StateFlags::DECORATIONS)
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![download_update, restart_to_update])
         .setup(|app| {
             // `--quit` with nothing running to quit.
             if std::env::args().any(|a| a == "--quit") {
@@ -86,11 +98,15 @@ fn main() {
                     set_background(&webview, true);
                 }
             }
-            // Minimizing and restoring both resize the window.
+            // Minimizing, maximizing and restoring all resize the window.
             WindowEvent::Resized(_) => {
                 if let Some(webview) = window.app_handle().get_webview_window(MAIN) {
                     let hidden = webview.is_minimized().unwrap_or(false) || !webview.is_visible().unwrap_or(true);
                     set_background(&webview, hidden);
+                    let maximized = webview.is_maximized().unwrap_or(false);
+                    if !hidden && MAXIMIZED.swap(maximized, Ordering::SeqCst) != maximized {
+                        tell_editor(&webview);
+                    }
                 }
             }
             _ => {}
@@ -109,7 +125,17 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
         .min_inner_size(960.0, 600.0)
         .center()
         .visible(false)
+        // The pages draw the title bar. Windows still gives the window its shadow, edges to resize it by and,
+        // on Windows 11, rounded corners.
+        .decorations(false)
+        .shadow(true)
         .background_color(background)
+        // Before the editor's own scripts run, so its first frame already has the title bar. tell_editor fills
+        // in the rest once the page has loaded.
+        .initialization_script(format!(
+            "window.__openpaperDesktop={};",
+            serde_json::json!({ "version": update::CURRENT, "titleBar": true, "maximized": false, "update": null })
+        ))
         // Let the editor receive dropped files and images itself.
         .disable_drag_drop_handler()
         .on_page_load(|window, payload| {
@@ -133,7 +159,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
                     _ => {}
                 }
             } else if is_editor(payload.url()) {
-                update::tell_editor(&window);
+                tell_editor(&window);
             }
         })
         .on_document_title_changed(|window, title| {
@@ -141,9 +167,9 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
         })
         // The editor and this app's own pages stay in the window; everything else opens in the browser.
         .on_navigation(move |url| {
-            // The editor's update notice asks for the update this way.
+            // Editors from before the title bar ask for the update this way.
             if is_editor(url) && url.path() == update::UPDATE_PATH {
-                update::start(&links);
+                update::install(&links);
                 return false;
             }
             if is_splash(url) || is_editor(url) || matches!(url.scheme(), "about" | "blob" | "data") {
@@ -231,6 +257,9 @@ fn start_server(app: AppHandle) {
         match result {
             Ok(port) => {
                 SERVER_PORT.store(port, Ordering::SeqCst);
+                // Decided before READY: the splash opens the editor too, once it's set (open_editor applies it).
+                let custom = common::health(port).is_some_and(|h| h.title_bar) && allow_editor(&app, port).is_ok();
+                CUSTOM_FRAME.store(custom, Ordering::SeqCst);
                 PHASE.store(READY, Ordering::SeqCst);
                 if let Some(window) = app.get_webview_window(MAIN) {
                     open_editor(&window);
@@ -250,7 +279,62 @@ fn start_server(app: AppHandle) {
     });
 }
 
+/// Let the editor served on `port` use its title bar: move, minimize, maximize and close the window, and update
+/// OpenPaper. It gets nothing else: no other window command, and no other origin.
+fn allow_editor(app: &AppHandle, port: u16) -> tauri::Result<()> {
+    if EDITOR_ALLOWED.load(Ordering::SeqCst) == port {
+        return Ok(());
+    }
+    app.add_capability(
+        CapabilityBuilder::new(format!("editor-{port}"))
+            .remote(format!("http://127.0.0.1:{port}"))
+            .local(false)
+            .window(MAIN)
+            .permission("core:window:allow-start-dragging")
+            .permission("core:window:allow-internal-toggle-maximize")
+            .permission("core:window:allow-minimize")
+            .permission("core:window:allow-toggle-maximize")
+            .permission("core:window:allow-close")
+            .permission("allow-download-update")
+            .permission("allow-restart-to-update"),
+    )?;
+    EDITOR_ALLOWED.store(port, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Hand the editor what it shows in the title bar: this app's version, whether the window is maximized, and any
+/// update. Runs on every editor load, and when any of them changes.
+fn tell_editor(window: &WebviewWindow) {
+    if !window.url().is_ok_and(|url| is_editor(&url)) {
+        return;
+    }
+    let maximized = window.is_maximized().unwrap_or(false);
+    MAXIMIZED.store(maximized, Ordering::SeqCst);
+    let info = serde_json::json!({
+        "version": update::CURRENT,
+        "titleBar": CUSTOM_FRAME.load(Ordering::SeqCst),
+        "maximized": maximized,
+        "update": update::editor_info(),
+    });
+    let _ = window.eval(format!("window.__openpaperDesktop={info};window.dispatchEvent(new Event('openpaper-desktop'))"));
+}
+
+/// The title bar's Update button.
+#[tauri::command]
+fn download_update(app: AppHandle) {
+    update::download(&app);
+}
+
+/// The title bar's Restart to update button.
+#[tauri::command]
+fn restart_to_update(app: AppHandle) {
+    update::install(&app);
+}
+
+/// Load the editor, giving the window Windows' title bar back first when this editor doesn't draw its own. Here, not
+/// in start_server: a server that was already running is found before the window exists.
 fn open_editor(window: &WebviewWindow) {
+    let _ = window.set_decorations(!CUSTOM_FRAME.load(Ordering::SeqCst));
     let port = SERVER_PORT.load(Ordering::SeqCst);
     if let Ok(url) = Url::parse(&format!("http://127.0.0.1:{port}/")) {
         let _ = window.navigate(url);
@@ -285,15 +369,14 @@ fn quit(app: &AppHandle) {
     });
 }
 
-/// Open, then Update to version x when there's a newer one, then Quit.
+/// Open, then Update to version x (or how that's going) when there's a newer one, then Quit.
 fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let open = MenuItem::with_id(app, "open", "Open OpenPaper", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit OpenPaper", true, None::<&str>)?;
-    match update::available() {
-        Some((version, ready)) => {
-            let label = if ready { format!("Update to version {version}") } else { "Updating…".to_string() };
-            let update_item = MenuItem::with_id(app, "update", label, ready, None::<&str>)?;
+    match update::tray_item() {
+        Some((label, enabled)) => {
+            let update_item = MenuItem::with_id(app, "update", label, enabled, None::<&str>)?;
             Menu::with_items(app, &[&open, &update_item, &separator, &quit_item])
         }
         None => Menu::with_items(app, &[&open, &separator, &quit_item]),
@@ -301,8 +384,8 @@ fn tray_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 }
 
 fn tray_tooltip() -> String {
-    match update::available() {
-        Some((version, _)) => format!("OpenPaper (version {version} is available)"),
+    match update::available_version() {
+        Some(version) => format!("OpenPaper (version {version} is available)"),
         None => "OpenPaper".to_string(),
     }
 }
@@ -322,7 +405,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show(app),
-            "update" => update::start(app),
+            "update" => update::install(app),
             "quit" => quit(app),
             _ => {}
         })

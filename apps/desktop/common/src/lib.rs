@@ -120,6 +120,8 @@ fn server_json_port() -> Option<u16> {
 
 pub struct Health {
     pub pid: u32,
+    /// Its editor draws the desktop app's title bar (0.8.0 and later).
+    pub title_bar: bool,
 }
 
 /// `GET /api/health`; Some when an OpenPaper server answers on that port.
@@ -132,7 +134,10 @@ pub fn health(port: u16) -> Option<Health> {
     if info.get("name")?.as_str()? != "openpaper" {
         return None;
     }
-    Some(Health { pid: u32::try_from(info.get("pid")?.as_u64()?).ok()? })
+    Some(Health {
+        pid: u32::try_from(info.get("pid")?.as_u64()?).ok()?,
+        title_bar: info.get("desktopTitleBar").and_then(|v| v.as_bool()).unwrap_or(false),
+    })
 }
 
 pub fn find_running() -> Option<(u16, Health)> {

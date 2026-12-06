@@ -140,7 +140,8 @@ export function createApp(h: AppHandlers): Server {
 
     // --- API ------------------------------------------------------------
     if (path === HEALTH_PATH) {
-      return sendJson(res, 200, { ok: true, name: 'openpaper', version: h.version, pid: process.pid });
+      // desktopTitleBar: the editor draws the Windows app's title bar, so the app can drop its own.
+      return sendJson(res, 200, { ok: true, name: 'openpaper', version: h.version, pid: process.pid, desktopTitleBar: true });
     }
     if (path === UPLOAD_PATH && req.method === 'POST') {
       if (!h.policy.sameOrigin(req)) return sendJson(res, 403, { status: 'forbidden', message: 'Cross-origin upload rejected' });

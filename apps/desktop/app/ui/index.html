@@ -7,6 +7,19 @@
     <link rel="stylesheet" href="splash.css" />
   </head>
   <body>
+    <!-- The window has no Windows title bar: this one moves it (drag, double-click), and its buttons are Windows'. -->
+    <header class="titlebar" data-tauri-drag-region="deep">
+      <svg class="titlebar-mark" viewBox="0 0 64 64" aria-hidden="true">
+        <path class="front" d="M25.01 1.19A30.86 30.86 0 1 0 62.81 38.99Z" />
+        <path class="fold" d="M25.01 1.19A30.86 30.86 0 0 0 62.81 38.99Z" />
+      </svg>
+      <span class="titlebar-title">OpenPaper</span>
+      <div class="titlebar-controls">
+        <button type="button" class="ctl" id="minimize" title="Minimize" aria-label="Minimize" tabindex="-1">&#xE921;</button>
+        <button type="button" class="ctl" id="maximize" title="Maximize" aria-label="Maximize" tabindex="-1">&#xE922;</button>
+        <button type="button" class="ctl close" id="close" title="Close" aria-label="Close" tabindex="-1">&#xE8BB;</button>
+      </div>
+    </header>
     <main class="splash">
       <svg class="mark" viewBox="0 0 64 64" aria-hidden="true">
         <path class="front" d="M25.01 1.19A30.86 30.86 0 1 0 62.81 38.99Z" />

@@ -1,28 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ArrowDownToLine, X } from 'lucide-react';
+import { useDesktop } from '../desktop.ts';
 
-/**
- * What the Windows desktop app hands the editor: its version, and a newer one when GitHub has it. The app sets
- * `window.__openpaperDesktop` on every editor load and fires `openpaper-desktop` when it changes; navigating to
- * /desktop/update asks it to update (it cancels that navigation). In a browser there's no app and no notice.
+/*
+ * The update notice for Windows apps from before the title bar (0.7 and older), which keep Windows' title bar and
+ * show the editor's update here instead. Navigating to /desktop/update asks such an app to update (it cancels that
+ * navigation). Newer apps show the update in the title bar (TitleBar), and in a browser there's no app and no notice.
  */
-type DesktopInfo = {
-  version: string;
-  update: null | {
-    version: string;
-    /** The release notes on GitHub. */
-    notes: string;
-    /** `starting`: the app is downloading Setup, which then takes over. */
-    state: 'available' | 'starting' | 'failed';
-    error?: string;
-  };
-};
-
-declare global {
-  interface Window {
-    __openpaperDesktop?: DesktopInfo;
-  }
-}
 
 /** "Not now" lasts until OpenPaper restarts (the window's session), then the notice comes back. */
 const DISMISSED = 'op-update-dismissed';
@@ -36,17 +20,10 @@ function readDismissed(): string | null {
 }
 
 export function UpdateNotice() {
-  const [info, setInfo] = useState(() => window.__openpaperDesktop);
+  const info = useDesktop();
   const [dismissed, setDismissed] = useState(readDismissed);
 
-  useEffect(() => {
-    const onInfo = () => setInfo(window.__openpaperDesktop);
-    window.addEventListener('openpaper-desktop', onInfo);
-    onInfo();
-    return () => window.removeEventListener('openpaper-desktop', onInfo);
-  }, []);
-
-  if (!info?.update) return null;
+  if (!info?.update || info.titleBar) return null;
   const { update, version } = info;
   if (update.state === 'available' && dismissed === update.version) return null;
   const starting = update.state === 'starting';
