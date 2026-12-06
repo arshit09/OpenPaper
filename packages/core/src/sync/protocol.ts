@@ -51,6 +51,8 @@ export interface ResourceInfo {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** When it was archived: the file browser keeps it in the Archive until it's restored. */
+  archivedAt?: string;
   open?: boolean;
   active?: boolean;
   /**

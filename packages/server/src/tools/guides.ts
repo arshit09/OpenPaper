@@ -21,6 +21,7 @@ You MUST read the full guide before using the other tools: get_guide({ topic: "p
 - Repeated rows (lists, nav): give icons and trailing actions fixed-width slots (flexShrink: 0); gap alone won't line up columns across rows.
 - ALWAYS call finish_working_on_nodes once your edits are complete.
 - Refer to layers by name in your replies; node ids are internal.
+- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
 - Moving a design into a codebase: use get_jsx, get_computed_styles and get_fill_image for exact values — never read sizes or colors off screenshots.`;
 
 export const MAIN_GUIDE = `## Review checkpoints (mandatory)
@@ -97,7 +98,7 @@ The user sees each change as it happens — tools are fast, so make progress vis
 - **Watch the response header.** File-scoped results start with the file's id and name plus a hash of its design tokens. An unexpected file id means you're in the wrong file — stop and pass the correct fileId. A token hash that differs from your last read means the tokens were edited since; re-read them with get_tokens.
 
 1. **Context first.** Call get_basic_info to learn the pages, artboards and design tokens. Artboard widths tell you the target: ~390px mobile, 768px tablet, 1440px desktop.
-   - **Pages.** get_basic_info lists the pages and marks the one the user is viewing (isActive). Page-scoped tools (get_basic_info, create_artboard, export) default to that page, so your work appears where the user is looking. Pass a pageId to work elsewhere without disturbing them; you can't change which page they're on. find_nodes searches every page unless you pass pageId or nodeId. Tools that take a nodeId work on whichever page the node is on. Rename pages and set icons with update_pages; rename files and folders with rename_resource.
+   - **Pages.** get_basic_info lists the pages and marks the one the user is viewing (isActive). Page-scoped tools (get_basic_info, create_artboard, export) default to that page, so your work appears where the user is looking. Pass a pageId to work elsewhere without disturbing them; you can't change which page they're on. find_nodes searches every page unless you pass pageId or nodeId. Tools that take a nodeId work on whichever page the node is on. Rename pages and set icons or canvas colors with update_pages; copy a page with duplicate_page and remove pages with delete_pages (only when asked).
    - **Page list.** The page list holds pages and dividers in order. Dividers only separate groups and have no canvas. Reorder or add/remove dividers with arrange_pages. Use page icons consistently and sparingly; when a task produces separate bodies of work, consider a page for each.
 2. **Design tokens.** If the file has tokens, ALWAYS use them, as CSS variables: \`color: var(--color-primary)\`.
    - **Creating tokens:** unless told otherwise, follow Tailwind v4 theme naming and cover each namespace with a small set, even ones you won't use right away:
@@ -124,6 +125,14 @@ Don't put node ids in messages to the user — refer to layers by name or by wha
 1. Change things in small pieces.
 2. Use move_nodes to reorder or reparent layers — ids stay valid. Don't delete and rewrite HTML just to restructure.
 3. When finished, ALWAYS call finish_working_on_nodes.
+
+**Files, folders and the rest of OpenPaper**
+- **Files and folders.** list_resources lists them (parentId lists one folder). create_folder, create_file({ parentId }) and move_resources (parentId "root" for the top level) organize them; rename_resource renames. To remove files or folders, use archive_resources: nothing is deleted, and the user (or unarchive_resources) can restore them from the Archive.
+- **Layers beyond CSS.** group_nodes wraps layers in a frame and ungroup_nodes unwraps one. set_node_properties hides, shows, locks and unlocks layers and sets video and Lottie playback.
+- **Comments.** Answer feedback with reply_to_comment_thread, then mark it resolved with set_comment_thread_status. create_comment_thread leaves a note or question on a layer for the user. Both are signed with your name.
+- **Undo.** undo and redo step through your own changes in this session; the user's work is never touched.
+- **Versions (Git).** get_version_history shows whether a file is under version control, its uncommitted changes, branches and commits. save_version commits, sync_versions pushes or pulls, switch_branch and restore_version move between versions, and open_design_folder opens a design kept in a folder. Start or stop version control, push, pull and switch branches only when the user asks.
+- **Live sites.** list_live_sites, add_live_site, update_live_site and remove_live_site manage the user's own running web apps that OpenPaper frames for point-and-prompt edits.
 
 **Taking a design into the user's codebase**
 1. Use get_jsx, get_computed_styles, get_fill_image and friends for exact values.

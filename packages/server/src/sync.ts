@@ -251,6 +251,11 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         env.resourcesChanged();
         return entry;
       }
+      case 'resource.unarchive': {
+        await env.store.unarchive([String(params.resourceId)]);
+        env.resourcesChanged();
+        return null;
+      }
       case 'mcp.info':
         return {
           url: `${env.baseUrl()}${MCP_PATH}`,
@@ -347,13 +352,9 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         };
         return siteInfo(await sites.store.update(String(params.id), patch));
       }
-      case 'sites.delete': {
-        const id = String(params.id);
-        await sites?.proxies.stop(id);
-        agents.chat(`site:${id}`).reset();
-        await sites?.store.delete(id);
+      case 'sites.delete':
+        await env.sites?.remove(String(params.id));
         return null;
-      }
       case 'sites.open': {
         const id = String(params.id);
         const site = sites?.store.get(id);

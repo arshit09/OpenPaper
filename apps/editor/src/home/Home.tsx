@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings } from 'lucide-react';
+import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings, Archive, ArchiveRestore } from 'lucide-react';
 import type { ResourceInfo, SiteInfo } from '@openpaper/core';
 import { useEditor, setState, toast } from '../state/store.ts';
 import { client, loadHarnesses, refreshResources } from '../sync/session.ts';
@@ -21,6 +21,8 @@ export function Home() {
   /** Whether any agent is connected: until one is, the empty home screen offers to connect one. */
   const anyConnected = useEditor((s) => s.harnesses?.some((h) => h.connected) ?? true);
   const [folderId, setFolderId] = useState<string | null>(null);
+  /** The Archive: what the user (or an agent) archived, to restore or delete for good. */
+  const [inArchive, setInArchive] = useState(false);
   const [sites, setSites] = useState<SiteInfo[]>([]);
   /** The live-site dialog: adding one (site null) or editing one. */
   const [siteDialog, setSiteDialog] = useState<{ site: SiteInfo | null } | null>(null);
@@ -28,18 +30,31 @@ export function Home() {
   useEffect(() => {
     if (connection !== 'open') return;
     void refreshResources();
-    client.request<SiteInfo[]>('sites.list').then(setSites).catch(() => {});
     loadHarnesses().catch(() => {});
   }, [connection]);
 
-  const items = useMemo(
-    () =>
-      resources
-        .filter((r) => r.parentId === folderId)
-        .sort((a, b) => (a.type === b.type ? b.updatedAt.localeCompare(a.updatedAt) : a.type === 'folder' ? -1 : 1)),
-    [resources, folderId]
-  );
-  const folder = folderId ? resources.find((r) => r.id === folderId) : null;
+  // Agents add and remove sites too: the list follows every change the server announces.
+  useEffect(() => {
+    if (connection !== 'open') return;
+    client.request<SiteInfo[]>('sites.list').then(setSites).catch(() => {});
+  }, [connection, resources]);
+
+  const byNewest = (a: ResourceInfo, b: ResourceInfo) => (a.type === b.type ? b.updatedAt.localeCompare(a.updatedAt) : a.type === 'folder' ? -1 : 1);
+  const items = useMemo(() => resources.filter((r) => r.parentId === folderId && !r.archivedAt).sort(byNewest), [resources, folderId]);
+  /** Archived items whose folder isn't archived with them: a folder brings its contents back when it's restored. */
+  const archived = useMemo(() => {
+    const byId = new Map(resources.map((r) => [r.id, r]));
+    return resources.filter((r) => r.archivedAt && !(r.parentId && byId.get(r.parentId)?.archivedAt)).sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? ''));
+  }, [resources]);
+  const folder = folderId ? resources.find((r) => r.id === folderId && !r.archivedAt) : null;
+
+  // The folder being shown was archived or deleted (by an agent, say): back to the top.
+  useEffect(() => {
+    if (folderId && resources.length && !folder) setFolderId(null);
+  }, [folderId, folder, resources.length]);
+  useEffect(() => {
+    if (inArchive && !archived.length) setInArchive(false);
+  }, [inArchive, archived.length]);
 
   /** Server errors (it went away, a name clash) show up as a toast instead of only in the console. */
   const report = (error: unknown) => toast(error instanceof Error ? error.message : String(error));
@@ -87,8 +102,19 @@ export function Home() {
     }
   }
 
+  async function restore(r: ResourceInfo) {
+    try {
+      await client.request('resource.unarchive', { resourceId: r.id });
+      toast(`Restored ${r.name}`);
+    } catch (error) {
+      report(error);
+    }
+  }
+
   async function remove(r: ResourceInfo) {
-    if (!confirm(`Delete "${r.name}"? This cannot be undone.`)) return;
+    const question =
+      r.type === 'folder' && r.archivedAt ? `Delete the folder "${r.name}"? What's inside it stays in the Archive.` : `Delete "${r.name}"? This cannot be undone.`;
+    if (!confirm(question)) return;
     try {
       await client.request('resource.delete', { resourceId: r.id });
       toast(`Deleted ${r.name}`);
@@ -182,23 +208,77 @@ export function Home() {
           )}
           <div className="op-row" style={{ marginBottom: 18, gap: 10 }}>
             <h1 className="op-truncate" style={{ flex: 1, fontSize: 20, margin: 0, fontWeight: 650, lineHeight: '28px' }} title={folder?.name}>
-              {folder ? (
+              {folder || inArchive ? (
                 <>
-                  <a href="#/" className="op-crumb" onClick={(e) => (e.preventDefault(), setFolderId(null))}>
+                  <a href="#/" className="op-crumb" onClick={(e) => (e.preventDefault(), setFolderId(null), setInArchive(false))}>
                     Files
                   </a>{' '}
-                  <span style={{ color: 'var(--op-text-3)' }}>/</span> {folder.name}
+                  <span style={{ color: 'var(--op-text-3)' }}>/</span> {inArchive ? 'Archive' : folder!.name}
                 </>
               ) : (
                 'Files'
               )}
             </h1>
-            <button className="op-btn" onClick={createFolder}>
-              <Folder size={14} /> New folder
-            </button>
+            {!folder && !inArchive && archived.length > 0 && (
+              <button className="op-btn" title="Archived files and folders" onClick={() => setInArchive(true)}>
+                <Archive size={14} /> Archive ({archived.length})
+              </button>
+            )}
+            {!inArchive && (
+              <button className="op-btn" onClick={createFolder}>
+                <Folder size={14} /> New folder
+              </button>
+            )}
           </div>
 
-          {items.length === 0 ? (
+          {inArchive ? (
+            <div className="op-file-grid">
+              {archived.map((r) => {
+                const openItem = () => {
+                  if (r.type === 'file') location.hash = `#/file/${r.id}`;
+                };
+                return (
+                  <div
+                    key={r.id}
+                    className={`op-file-card${r.type === 'folder' ? ' folder' : ''}`}
+                    role={r.type === 'file' ? 'button' : undefined}
+                    tabIndex={r.type === 'file' ? 0 : undefined}
+                    aria-label={r.type === 'file' ? `Open file ${r.name}` : `Archived folder ${r.name}`}
+                    onClick={openItem}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+                      e.preventDefault();
+                      openItem();
+                    }}
+                  >
+                    <div className="op-file-thumb" style={r.thumbnail?.background ? { background: r.thumbnail.background } : undefined}>
+                      {r.type === 'folder' ? (
+                        <Folder size={34} />
+                      ) : r.thumbnail ? (
+                        <img src={r.thumbnail.url} alt="" draggable={false} decoding="async" loading="lazy" />
+                      ) : (
+                        <FileText size={30} />
+                      )}
+                    </div>
+                    <div className="op-file-meta">
+                      <div>
+                        <div className="op-truncate" style={{ fontWeight: 550 }} title={r.name}>
+                          {r.name}
+                        </div>
+                        <div className="op-label op-truncate">Archived {timeAgo(r.archivedAt!)}</div>
+                      </div>
+                      <button className="op-icon-btn small" title="Restore" onClick={(e) => (e.stopPropagation(), void restore(r))}>
+                        <ArchiveRestore size={13} />
+                      </button>
+                      <button className="op-icon-btn small" title="Delete for good" onClick={(e) => (e.stopPropagation(), void remove(r))}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : items.length === 0 ? (
             <div
               style={{
                 border: '1px dashed var(--op-border-strong)',

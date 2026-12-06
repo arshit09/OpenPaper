@@ -58,6 +58,8 @@ interface ToolSpec<S extends ToolScope, I extends z.ZodType> {
    * agent shows tool calls as they stream), so it must cope with any shape.
    */
   summarize?: (args: Record<string, unknown>) => string;
+  /** How long a call may take before the agent is told it timed out (default one minute). Git over the network takes longer. */
+  timeoutMs?: number;
   run(call: CallFor<S, z.infer<I>>): Promise<HandlerResult>;
 }
 
@@ -68,6 +70,7 @@ export interface Tool {
   readonly annotations: ToolAnnotations;
   readonly input: z.ZodType;
   summarize?(args: Record<string, unknown>): string;
+  readonly timeoutMs?: number;
   run(call: Call): Promise<HandlerResult>;
 }
 

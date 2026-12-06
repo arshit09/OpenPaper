@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -48,9 +49,9 @@ describe('OpenPaper MCP server', () => {
 
   it('lists Paper-compatible tools and instructions', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(40);
+    expect(tools).toHaveLength(65);
     const names = tools.map((t) => t.name);
-    for (const n of ['write_html', 'create_artboard', 'get_screenshot', 'get_jsx', 'finish_working_on_nodes', 'find_nodes', 'set_tokens']) {
+    for (const n of ['write_html', 'create_artboard', 'get_screenshot', 'get_jsx', 'finish_working_on_nodes', 'find_nodes', 'set_tokens', 'create_folder', 'move_resources', 'archive_resources', 'unarchive_resources']) {
       expect(names).toContain(n);
     }
     const write = tools.find((t) => t.name === 'write_html')!;
@@ -277,5 +278,180 @@ describe('OpenPaper MCP server', () => {
   it('finishes working', async () => {
     const r = body(await call('finish_working_on_nodes', { fileId }));
     expect(r).toBe('OK');
+  });
+});
+
+/** The rest of what the app does, through tools: folders, pages, layers, comments, undo, versions, live sites. */
+describe('OpenPaper features through MCP', () => {
+  let fileId = '';
+  let boardId = '';
+
+  const resources = async (args: Record<string, unknown> = {}) => body(await call('list_resources', { limit: 200, ...args })).resources as Array<Record<string, any>>;
+
+  it('creates folders and files inside them', async () => {
+    const folder = body(await call('create_folder', { name: '  Client work  ' }));
+    expect(folder).toMatchObject({ name: 'Client work' });
+    expect(folder.parentId).toBeUndefined();
+    const inner = body(await call('create_folder', { name: 'Drafts', parentId: folder.folderId }));
+    expect(inner.parentId).toBe(folder.folderId);
+    const file = body(await call('create_file', { name: 'Landing', parentId: inner.folderId }));
+    expect(file).toMatchObject({ name: 'Landing', parentId: inner.folderId });
+    fileId = file.fileId;
+
+    const inside = await resources({ parentId: inner.folderId });
+    expect(inside.map((r) => r.id)).toEqual([fileId]);
+    expect((await resources({ parentId: 'root' })).map((r) => r.id)).toContain(folder.folderId);
+    expect((await call('create_file', { parentId: 'nope' })).isError).toBe(true);
+  });
+
+  it('moves files and folders, all or nothing', async () => {
+    const all = await resources();
+    const outer = all.find((r) => r.name === 'Client work')!;
+    const drafts = all.find((r) => r.name === 'Drafts')!;
+    // A folder can't go inside itself; nothing moves when one item can't.
+    const spare = body(await call('create_file', { name: 'Spare' })).fileId;
+    const refused = await call('move_resources', { resourceIds: [spare, outer.id], parentId: drafts.id });
+    expect(refused.isError).toBe(true);
+    expect(body(refused)).toMatch(/itself/);
+    expect((await resources()).find((r) => r.id === spare)!.parentId).toBeUndefined();
+    // A folder and something inside it: pass one or the other.
+    expect((await call('move_resources', { resourceIds: [drafts.id, fileId], parentId: 'root' })).isError).toBe(true);
+
+    const moved = body(await call('move_resources', { resourceIds: [fileId], parentId: 'root' }));
+    expect(moved.moved).toEqual([{ id: fileId, name: 'Landing', type: 'file' }]);
+    const again = body(await call('move_resources', { resourceIds: [fileId], parentId: 'root' }));
+    expect(again.moved).toEqual([]);
+    expect(again.alreadyInFolder).toHaveLength(1);
+    await call('move_resources', { resourceIds: [fileId], parentId: drafts.id });
+  });
+
+  it('archives and unarchives, folders with their contents', async () => {
+    const all = await resources();
+    const outer = all.find((r) => r.name === 'Client work')!;
+    const drafts = all.find((r) => r.name === 'Drafts')!;
+    const archived = body(await call('archive_resources', { resourceIds: [outer.id] }));
+    expect(archived.archived.map((r: any) => r.id)).toEqual([outer.id]);
+    const visible = await resources();
+    expect(visible.some((r) => [outer.id, drafts.id, fileId].includes(r.id))).toBe(false);
+    const withArchived = await resources({ includeArchived: true });
+    expect(withArchived.find((r) => r.id === fileId)).toMatchObject({ archived: true });
+    // Still a file: tools keep working on it.
+    expect((await call('get_basic_info', { fileId })).isError).toBeFalsy();
+
+    // The inner folder comes back on its own: its folder stays archived, so it goes to the top level.
+    const back = body(await call('unarchive_resources', { resourceIds: [drafts.id] }));
+    expect(back.unarchived).toEqual([{ id: drafts.id, name: 'Drafts', type: 'folder' }]);
+    expect((await resources()).find((r) => r.id === fileId)).toMatchObject({ parentId: drafts.id });
+    expect((await call('unarchive_resources', { resourceIds: [drafts.id] })).isError).toBe(true);
+    body(await call('unarchive_resources', { resourceIds: [outer.id] }));
+    expect((await resources()).find((r) => r.id === outer.id)).toBeDefined();
+  });
+
+  it('copies and deletes pages, and colors their canvas', async () => {
+    const info = body(await call('open_file', { fileId }));
+    boardId = body(await call('create_artboard', { fileId, name: 'Board', styles: { width: '400px', height: '300px' } })).id;
+    const copy = body(await call('duplicate_page', { fileId, pageId: info.pageId, name: 'Variant' }));
+    expect(copy.name).toBe('Variant');
+    const copyInfo = body(await call('get_basic_info', { fileId, pageId: copy.pageId }));
+    expect(copyInfo.artboards).toHaveLength(1);
+
+    const colored = body(await call('update_pages', { fileId, updates: [{ pageId: copy.pageId, canvasColor: '#101010' }, { pageId: info.pageId, canvasColor: 'not a color!' }] }));
+    expect(colored.updates[0].canvasColor).toBe('#101010');
+    expect(colored.errors).toHaveLength(1);
+
+    const deleted = body(await call('delete_pages', { fileId, pageIds: [copy.pageId] }));
+    expect(deleted.deletedPageIds).toEqual([copy.pageId]);
+    const last = body(await call('delete_pages', { fileId, pageIds: [info.pageId] }));
+    expect(last.errors[0].error).toMatch(/last page/);
+  });
+
+  it('groups, ungroups, hides and locks layers', async () => {
+    const created = body(await call('write_html', { fileId, targetNodeId: boardId, mode: 'insert-children', html: '<p>One</p>' })).createdNodes;
+    const second = body(await call('write_html', { fileId, targetNodeId: boardId, mode: 'insert-children', html: '<p>Two</p>' })).createdNodes;
+    const ids = [created[0].id, second[0].id];
+    const group = body(await call('group_nodes', { fileId, nodeIds: ids, name: 'Pair', styles: { padding: '8px' } }));
+    expect(group).toMatchObject({ name: 'Pair', parentId: boardId, childIds: ids });
+    expect(body(await call('get_computed_styles', { fileId, nodeIds: [group.groupId] })).styles[group.groupId]).toMatchObject({ padding: '8px' });
+
+    const props = body(await call('set_node_properties', { fileId, updates: [{ nodeIds: [ids[0]], isVisible: false, isLocked: true }, { nodeIds: [ids[1]], loop: false }] }));
+    expect(props.updates).toEqual([{ nodeId: ids[0], isVisible: false, isLocked: true }]);
+    expect(props.errors[0].error).toMatch(/Video and Lottie/);
+    expect(body(await call('get_node_info', { fileId, nodeId: ids[0] }))).toMatchObject({ isVisible: false, isLocked: true });
+
+    const ungrouped = body(await call('ungroup_nodes', { fileId, nodeIds: [group.groupId, ids[0]] }));
+    expect(ungrouped.childIds).toEqual(ids);
+    expect(ungrouped.errors).toHaveLength(1);
+    expect(body(await call('get_children', { fileId, nodeId: boardId })).children.map((c: any) => c.id)).toEqual(ids);
+  });
+
+  it("comments under the agent's own name", async () => {
+    const thread = body(await call('create_comment_thread', { fileId, nodeId: boardId, text: 'Is this the final copy?' }));
+    expect(thread.authorUserId).toMatch(/^agent-/);
+    const reply = body(await call('reply_to_comment_thread', { fileId, commentThreadId: thread.commentThreadId, text: 'Updated the heading.' }));
+    expect(reply.messageCount).toBe(2);
+    const full = body(await call('get_comment_thread', { fileId, commentThreadId: thread.commentThreadId }));
+    expect(full.messages.map((m: any) => m.authorDisplayName)).toEqual([thread.authorDisplayName, thread.authorDisplayName]);
+    expect(full.node.id).toBe(boardId);
+    expect((await call('create_comment_thread', { fileId, pageId: 'p-1-0', text: 'Where?' })).isError).toBe(true);
+  });
+
+  it('undoes and redoes only its own changes', async () => {
+    await call('rename_nodes', { fileId, updates: [{ nodeId: boardId, name: 'Renamed' }] });
+    expect(body(await call('undo', { fileId })).undone).toBe('rename_nodes');
+    expect(body(await call('get_node_info', { fileId, nodeId: boardId })).name).toBe('Board');
+    expect(body(await call('redo', { fileId })).redone).toBe('rename_nodes');
+    expect(body(await call('get_node_info', { fileId, nodeId: boardId })).name).toBe('Renamed');
+    expect((await call('redo', { fileId })).isError).toBe(true);
+  });
+
+  it('keeps versions in a Git repository', async () => {
+    try {
+      execFileSync('git', ['--version']);
+    } catch {
+      return; // No Git on this machine.
+    }
+    expect(body(await call('get_version_history', { fileId }))).toMatchObject({ tracked: false });
+    expect((await call('save_version', { fileId, message: 'x' })).isError).toBe(true);
+    const dir = join(home, 'repos', 'landing');
+    const started = body(await call('start_version_control', { fileId, folder: dir }));
+    expect(started.status).toMatchObject({ tracked: true, branch: 'main' });
+    const first = body(await call('get_version_history', { fileId }));
+    expect(first.commits).toHaveLength(1);
+
+    await call('rename_nodes', { fileId, updates: [{ nodeId: boardId, name: 'Hero' }] });
+    const saved = body(await call('save_version', { fileId, message: 'Name the hero' }));
+    expect(saved.warning).toBeUndefined();
+    const history = body(await call('get_version_history', { fileId }));
+    expect(history.commits.map((c: any) => c.subject)).toEqual(['Name the hero', first.commits[0].subject]);
+    expect(history.branches.map((b: any) => b.name)).toEqual(['main']);
+
+    const restored = body(await call('restore_version', { fileId, commit: first.commits[0].hash }));
+    expect(restored.restored.hash).toBe(first.commits[0].hash);
+    expect(body(await call('get_node_info', { fileId, nodeId: boardId })).name).toBe('Renamed');
+    await call('restore_version', { fileId, discardChanges: true });
+    expect(body(await call('get_node_info', { fileId, nodeId: boardId })).name).toBe('Hero');
+
+    const branched = body(await call('switch_branch', { fileId, name: 'explore', create: true }));
+    expect(branched.status.branch).toBe('explore');
+    expect((await call('sync_versions', { fileId, direction: 'push' })).isError).toBe(true); // no remote
+
+    const opened = body(await call('open_design_folder', { path: dir }));
+    expect(opened.fileId).toBe(fileId);
+    const stopped = body(await call('stop_version_control', { fileId }));
+    expect(stopped).toMatchObject({ tracked: false });
+    expect(body(await call('get_version_history', { fileId }))).toMatchObject({ tracked: false });
+  }, 60_000);
+
+  it('adds, edits and removes live sites', async () => {
+    const folder = join(home, 'site-project');
+    await mkdir(folder, { recursive: true });
+    const site = body(await call('add_live_site', { url: 'localhost:5199', folder, name: 'Shop' }));
+    expect(site).toMatchObject({ name: 'Shop', url: 'http://localhost:5199', folder });
+    expect(site.editorUrl).toContain(`#/site/${site.siteId}`);
+    expect(body(await call('list_live_sites')).sites.map((s: any) => s.siteId)).toEqual([site.siteId]);
+    expect(body(await call('update_live_site', { siteId: site.siteId, name: 'Store' })).name).toBe('Store');
+    expect((await call('add_live_site', { url: 'localhost:5199', folder: join(home, 'missing') })).isError).toBe(true);
+    expect(body(await call('remove_live_site', { siteId: site.siteId })).removed.name).toBe('Store');
+    expect(body(await call('list_live_sites')).count).toBe(0);
   });
 });

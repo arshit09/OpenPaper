@@ -1,19 +1,51 @@
 import { listedTool, type Tool } from './tool.ts';
 import { getKeyframes, setKeyframes } from './animation-tools.ts';
-import { getCommentThread, listCommentThreadAuthors, listCommentThreads, setCommentThreadStatus } from './comment-tools.ts';
+import { createCommentThread, getCommentThread, listCommentThreadAuthors, listCommentThreads, replyToCommentThread, setCommentThreadStatus } from './comment-tools.ts';
 import { exportCombinedPdf, exportNodes } from './export-tools.ts';
-import { arrangePages, createFile, createPage, getGuide, listResources, openFile, renameResource, updatePages } from './file-tools.ts';
+import {
+  archiveResources,
+  arrangePages,
+  createFile,
+  createFolder,
+  createPage,
+  deletePages,
+  duplicatePage,
+  getGuide,
+  listResources,
+  moveResources,
+  openFile,
+  renameResource,
+  unarchiveResources,
+  updatePages,
+} from './file-tools.ts';
+import { redo, undo } from './history-tools.ts';
+import { groupNodes, setNodeProperties, ungroupNodes } from './layer-tools.ts';
+import { addLiveSite, listLiveSites, removeLiveSite, updateLiveSite } from './site-tools.ts';
 import { findNodes, getBasicInfo, getChildren, getComputedStyles, getFillImage, getFontFamilyInfo, getJsx, getNodeInfo, getScreenshot, getSelection, getTreeSummary } from './read-tools.ts';
 import { updateShader } from './shader-tools.ts';
 import { createTokens, getTokens, setTokens } from './token-tools.ts';
+import {
+  getVersionHistory,
+  openDesignFolder,
+  restoreVersion,
+  saveVersion,
+  startVersionControl,
+  stopVersionControl,
+  switchBranch,
+  syncVersions,
+} from './version-tools.ts';
 import { createArtboard, deleteNodes, duplicateNodes, finishWorkingOnNodes, moveNodes, renameNodes, setTextContent, updateStyles, writeHtml } from './write-tools.ts';
 
-/** Every MCP tool, in the order `tools/list` gives them. */
+/** Every MCP tool, in the order `tools/list` gives them: Paper's first, then OpenPaper's own. */
 export const TOOLS: readonly Tool[] = [
   openFile,
   listResources,
   createFile,
+  createFolder,
   renameResource,
+  archiveResources,
+  unarchiveResources,
+  moveResources,
   createPage,
   updatePages,
   arrangePages,
@@ -48,8 +80,30 @@ export const TOOLS: readonly Tool[] = [
   getTokens,
   createTokens,
   setTokens,
+  // OpenPaper's own
   getKeyframes,
   setKeyframes,
+  duplicatePage,
+  deletePages,
+  groupNodes,
+  ungroupNodes,
+  setNodeProperties,
+  createCommentThread,
+  replyToCommentThread,
+  undo,
+  redo,
+  getVersionHistory,
+  startVersionControl,
+  saveVersion,
+  syncVersions,
+  switchBranch,
+  restoreVersion,
+  stopVersionControl,
+  openDesignFolder,
+  listLiveSites,
+  addLiveSite,
+  updateLiveSite,
+  removeLiveSite,
 ];
 
 export const TOOLS_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

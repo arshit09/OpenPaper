@@ -11,7 +11,7 @@
 
 OpenPaper is a local-first design tool. You draw frames, shapes, text and freehand sketches on an infinite canvas; AI agents connect over MCP and write HTML straight onto the same canvas while you watch. Because designs *are* HTML/CSS, what you see is exactly what ships: agents can read designs back as JSX/Tailwind and move them into your codebase without translation.
 
-It speaks the same MCP tool set as [Paper](https://paper.design) — all 37 tools, with the same names, parameters and response shapes — so prompts and workflows written for Paper work with OpenPaper unchanged (plus one OpenPaper extension, `update_shader`). Everything runs on your machine; files are plain JSON in `~/.openpaper`.
+It speaks the same MCP tool set as [Paper](https://paper.design) — the same names, parameters and response shapes — so prompts and workflows written for Paper work with OpenPaper unchanged. OpenPaper's own tools cover the rest of the app (shaders, animations, pages, layer groups, comments, undo, Git versions and live sites), so an agent can do anything you can. Everything runs on your machine; files are plain JSON in `~/.openpaper`.
 
 > OpenPaper is an independent open-source project. It is not affiliated with or endorsed by Paper (Lost Coast Labs, Inc.).
 
@@ -148,7 +148,7 @@ Then try:
 
 ## Built-in design agent
 
-No agent app needed: open a file and type into **Ask AI to design…** at the bottom of the canvas. The built-in agent is Claude, working with the same 37 tools an external MCP agent gets, so you watch it lay out artboards, check its work with screenshots and refine — and you can stop it at any moment.
+No agent app needed: open a file and type into **Ask AI to design…** at the bottom of the canvas. The built-in agent is Claude, working with the same tools an external MCP agent gets, so you watch it lay out artboards, check its work with screenshots and refine — and you can stop it at any moment.
 
 - **Run it on Claude Code:** if [Claude Code](https://claude.com/claude-code) is installed and signed in, click **Use Claude Code** the first time (or pick *Claude Code sign-in* in settings). OpenPaper runs your own `claude` program in headless mode, connected to this server with only the design tools enabled (no shell, file or web access), so usage counts toward your own Claude account and plan. OpenPaper never reads or stores your Claude credentials; sign in with `claude auth login`.
 - **Or use an API key:** paste an Anthropic API key into the chat box (stored only in `~/.openpaper/config.json`, owner-only permissions, never sent to the editor), or start the server with `ANTHROPIC_API_KEY` set, or sign in with `ant auth login`. Requests are billed to that account.
@@ -173,13 +173,18 @@ Edit the site you're actually building, not a mock-up of it. On the home screen,
 
 | Group | Tools |
 |---|---|
-| Files & pages | `open_file`, `list_resources`, `create_file`, `rename_resource`, `create_page`, `update_pages`, `arrange_pages` |
+| Files & folders | `open_file`, `list_resources`, `create_file`, `create_folder`, `rename_resource`, `move_resources`, `archive_resources`, `unarchive_resources` |
+| Pages | `create_page`, `update_pages`, `arrange_pages` |
 | Reading | `get_basic_info`, `get_selection`, `get_node_info`, `get_children`, `get_tree_summary`, `get_screenshot`, `get_jsx`, `get_computed_styles`, `get_fill_image`, `find_nodes`, `get_font_family_info`, `get_guide` |
 | Writing | `write_html`, `create_artboard`, `update_styles`, `set_text_content`, `rename_nodes`, `duplicate_nodes`, `move_nodes`, `delete_nodes`, `finish_working_on_nodes` |
 | Tokens | `get_tokens`, `create_tokens`, `set_tokens` |
 | Comments | `list_comment_threads`, `get_comment_thread`, `list_comment_thread_authors`, `set_comment_thread_status` |
 | Export | `export`, `export_combined_pdf` |
-| OpenPaper extension | `update_shader` (shader layers; create them with `<x-shader>` in `write_html`), `get_keyframes`, `set_keyframes` (CSS animations) |
+| OpenPaper extensions | `update_shader` (shader layers; create them with `<x-shader>` in `write_html`), `get_keyframes`, `set_keyframes` (CSS animations) |
+| | Pages and layers: `duplicate_page`, `delete_pages`, `group_nodes`, `ungroup_nodes`, `set_node_properties` (hide, lock, video and Lottie playback) |
+| | Comments and undo: `create_comment_thread`, `reply_to_comment_thread`, `undo`, `redo` (an agent's own changes only) |
+| | Versions (Git): `get_version_history`, `start_version_control`, `save_version`, `sync_versions`, `switch_branch`, `restore_version`, `stop_version_control`, `open_design_folder` |
+| | Live sites: `list_live_sites`, `add_live_site`, `update_live_site`, `remove_live_site` |
 
 Full reference: [docs/mcp-tools.md](docs/mcp-tools.md).
 

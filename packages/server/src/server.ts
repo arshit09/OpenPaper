@@ -179,6 +179,15 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
     changed: (fileId, notice) => views.broadcast(fileId, { t: 'vcs', fileId, ...(notice ? { notice } : {}) }),
   });
   await vcs.init();
+  env.vcs = vcs;
+  env.sites = {
+    store: siteStore,
+    async remove(id) {
+      await siteProxies.stop(id);
+      agents.chat(`site:${id}`).reset();
+      await siteStore.delete(id);
+    },
+  };
   const viewMemory = new ViewMemory(join(paths.home, 'views.json'));
   await viewMemory.init((fileId) => store.has(fileId));
   sync = createSyncServer({

@@ -26,7 +26,7 @@ export function toolDocs(): string {
   const tools = mcpToolList();
   let md = `# OpenPaper MCP tools
 
-OpenPaper exposes ${tools.length} tools, compatible with Paper's MCP server (same names, parameters and response shapes).
+OpenPaper exposes ${tools.length} tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in \`packages/server/src/tools/\` (\`npx tsx packages/server/scripts/gen-docs.ts\`) — do not edit by hand.
 
 - **Streamable HTTP:** \`http://127.0.0.1:${DEFAULT_PORT}${MCP_PATH}\` (while OpenPaper is running)

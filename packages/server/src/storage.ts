@@ -21,6 +21,8 @@ export interface ResourceEntry {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** When it was archived (absent while it isn't): out of the file browser until it's unarchived. */
+  archivedAt?: string;
 }
 
 interface IndexFile {
@@ -134,7 +136,12 @@ export class FileStore {
     return doc;
   }
 
+  isFolder(id: string | null | undefined): boolean {
+    return !!id && this.index.resources[id]?.type === 'folder';
+  }
+
   async createFolder(name: string, parentId: string | null = null): Promise<ResourceEntry> {
+    if (parentId && !this.isFolder(parentId)) throw new Error(`Folder not found: "${parentId}"`);
     const now = new Date().toISOString();
     const entry: ResourceEntry = {
       id: ulid(),
@@ -159,12 +166,102 @@ export class FileStore {
     return entry;
   }
 
-  async moveResource(id: string, parentId: string | null): Promise<void> {
-    const entry = this.index.resources[id];
-    if (!entry) throw new Error(`Resource not found: "${id}"`);
-    if (parentId && this.index.resources[parentId]?.type !== 'folder') throw new Error(`Folder not found: "${parentId}"`);
-    entry.parentId = parentId;
+  /** The folders `id` sits in, innermost first. */
+  ancestorsOf(id: string): ResourceEntry[] {
+    const out: ResourceEntry[] = [];
+    const seen = new Set([id]);
+    let parent = this.index.resources[id]?.parentId;
+    while (parent && !seen.has(parent)) {
+      const entry = this.index.resources[parent];
+      if (!entry) break;
+      out.push(entry);
+      seen.add(parent);
+      parent = entry.parentId;
+    }
+    return out;
+  }
+
+  /** Everything inside a folder, at any depth (nothing for a file). */
+  descendantsOf(id: string): ResourceEntry[] {
+    const all = this.list();
+    const out: ResourceEntry[] = [];
+    const queue = [id];
+    const seen = new Set(queue);
+    while (queue.length) {
+      const folder = queue.shift()!;
+      for (const child of all) {
+        if (child.parentId !== folder || seen.has(child.id)) continue;
+        seen.add(child.id);
+        out.push(child);
+        if (child.type === 'folder') queue.push(child.id);
+      }
+    }
+    return out;
+  }
+
+  /** The entries for `ids` (each once), or an error naming the first that doesn't exist. */
+  private entriesFor(ids: readonly string[]): ResourceEntry[] {
+    return [...new Set(ids)].map((id) => {
+      const entry = this.index.resources[id];
+      if (!entry) throw new Error(`Resource not found: "${id}". Use list_resources to find ids.`);
+      return entry;
+    });
+  }
+
+  /**
+   * Move files and folders into a folder (null: the top level). Every item is checked first: if one can't move,
+   * nothing moves. Items already there are returned as `unchanged`.
+   */
+  async moveResources(ids: readonly string[], parentId: string | null): Promise<{ moved: ResourceEntry[]; unchanged: ResourceEntry[] }> {
+    const entries = this.entriesFor(ids);
+    const target = parentId ? this.index.resources[parentId] : null;
+    if (parentId && target?.type !== 'folder') throw new Error(`Folder not found: "${parentId}"`);
+    if (target?.archivedAt) throw new Error(`"${target.name}" is archived. Unarchive it before moving things into it.`);
+    const chosen = new Set(entries.map((e) => e.id));
+    const targetChain = parentId ? new Set([parentId, ...this.ancestorsOf(parentId).map((a) => a.id)]) : new Set<string>();
+    for (const e of entries) {
+      if (targetChain.has(e.id)) throw new Error(`"${e.name}" can't move into itself or a folder inside it. Nothing was moved.`);
+      const movingWith = this.ancestorsOf(e.id).find((a) => chosen.has(a.id));
+      if (movingWith) throw new Error(`"${e.name}" is inside "${movingWith.name}", which is moving too: pass the folder or what's inside it, not both. Nothing was moved.`);
+    }
+    const moved = entries.filter((e) => e.parentId !== parentId);
+    for (const e of moved) e.parentId = parentId;
+    if (moved.length) await this.flushIndex();
+    return { moved, unchanged: entries.filter((e) => !moved.includes(e)) };
+  }
+
+  /**
+   * Archive files and folders: a folder takes everything inside it along. Every id is checked first. Items
+   * archived already are returned as `unchanged`.
+   */
+  async archive(ids: readonly string[]): Promise<{ archived: ResourceEntry[]; unchanged: ResourceEntry[] }> {
+    const entries = this.entriesFor(ids);
+    const now = new Date().toISOString();
+    const archived = entries.filter((e) => !e.archivedAt);
+    for (const e of archived) {
+      for (const item of [e, ...this.descendantsOf(e.id)]) item.archivedAt ??= now;
+    }
+    if (archived.length) await this.flushIndex();
+    return { archived, unchanged: entries.filter((e) => !archived.includes(e)) };
+  }
+
+  /**
+   * Bring archived files and folders back; a folder brings everything inside it. An item whose folder stays
+   * archived moves to the top level. Every id is checked first: if one isn't archived, nothing changes.
+   */
+  async unarchive(ids: readonly string[]): Promise<ResourceEntry[]> {
+    const entries = this.entriesFor(ids);
+    const notArchived = entries.find((e) => !e.archivedAt);
+    if (notArchived) throw new Error(`"${notArchived.name}" isn't archived. Nothing was unarchived.`);
+    const back = new Set<ResourceEntry>();
+    for (const e of entries) for (const item of [e, ...this.descendantsOf(e.id)]) back.add(item);
+    for (const item of back) delete item.archivedAt;
+    for (const e of entries) {
+      const parent = e.parentId ? this.index.resources[e.parentId] : undefined;
+      if (e.parentId && (!parent || parent.archivedAt)) e.parentId = null;
+    }
     await this.flushIndex();
+    return entries;
   }
 
   async delete(id: string): Promise<void> {

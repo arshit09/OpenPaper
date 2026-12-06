@@ -1,6 +1,6 @@
 # OpenPaper MCP tools
 
-OpenPaper exposes 40 tools, compatible with Paper's MCP server (same names, parameters and response shapes).
+OpenPaper exposes 65 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
@@ -25,6 +25,7 @@ You MUST read the full guide before using the other tools: get_guide({ topic: "p
 - Repeated rows (lists, nav): give icons and trailing actions fixed-width slots (flexShrink: 0); gap alone won't line up columns across rows.
 - ALWAYS call finish_working_on_nodes once your edits are complete.
 - Refer to layers by name in your replies; node ids are internal.
+- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
 - Moving a design into a codebase: use get_jsx, get_computed_styles and get_fill_image for exact values — never read sizes or colors off screenshots.
 ```
 
@@ -43,22 +44,36 @@ Open an OpenPaper file by id or URL so later calls can target it. pageId only ap
 
 _App-level · readOnly_
 
-Lists the files and folders on this computer. Every entry carries its type ("file" | "folder") and, unless it sits at the top level, a parentId. Files that are open in an editor come first — `open` = open in some editor tab, `active` = the tab in front of the user — followed by everything else, newest update first.
+Lists the files and folders on this computer. Every entry carries its type ("file" | "folder") and, unless it sits at the top level, a parentId. Files that are open in an editor come first — `open` = open in some editor tab, `active` = the tab in front of the user — followed by everything else, newest update first. Archived items are left out unless you pass includeArchived. Pass parentId to list one folder's contents; keep raising limit until truncated is gone before treating the list as complete.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `limit` | integer |  | Maximum number of items to return (default 50). |
+| `parentId` | string |  | Only list what sits directly inside this folder ("root" for the top level). |
+| `includeArchived` | boolean |  | Also list archived files and folders, marked archived: true. Use it to find ids for unarchive_resources. |
 
 ## `create_file`
 
 _App-level · destructive_
 
-Create a new file and return its id and URL. Call open_file with the returned id to start working in it.
+Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. Call open_file with the returned id to start working in it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `cloneFileId` | string |  | Optional id of a file to copy. The new file starts as a copy of it. |
 | `name` | string |  | Optional display name for the new file. |
+| `parentId` | string |  | Optional id of the folder to create the file in (list_resources finds folder ids). Defaults to the top level. |
+
+## `create_folder`
+
+_App-level_
+
+Create a folder in the file browser and return its id, name and folder. Pass parentId to nest it inside another folder; otherwise it goes at the top level. Names are trimmed and capped at 500 characters. Fill it with create_file({ parentId }) or move_resources.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `name` | string |  | Optional display name. Defaults to "Untitled folder". |
+| `parentId` | string |  | Optional id of the folder to create it in (list_resources finds folder ids). Defaults to the top level. |
 
 ## `rename_resource`
 
@@ -70,6 +85,37 @@ Renames a file or folder as shown in the file browser. Surrounding whitespace is
 |---|---|---|---|
 | `resourceId` | string | yes | Id of the file or folder. |
 | `name` | string | yes | The new name. |
+
+## `archive_resources`
+
+_App-level · destructive_
+
+Archive files and folders: they leave the file browser for its Archive, where the user can restore them or delete them for good. Archiving a folder archives everything inside it. Nothing is deleted; unarchive_resources brings items back, and list_resources only shows them with includeArchived. Every id is checked first: if one is unknown, nothing is archived. Returns the archived items (items archived already are listed separately).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceIds` | string[] | yes | Ids of the files and folders to archive (list_resources finds them). |
+
+## `unarchive_resources`
+
+_App-level · destructive_
+
+Bring archived files and folders back into the file browser. Unarchiving a folder brings back everything inside it. An item whose folder is still archived (and isn't being unarchived too) moves to the top level. Every id is checked first: if one of them isn't archived, nothing changes. Returns the items with the folder each one ended up in.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceIds` | string[] | yes | Ids of archived files and folders (list_resources({ includeArchived: true }) finds them). |
+
+## `move_resources`
+
+_App-level · destructive_
+
+Move files and folders into another folder, or to the top level with parentId "root". A folder moves with everything inside it, so pass a folder or items inside it, not both. Every id is checked first: if any of them can't move (unknown, or a folder moving into itself), nothing moves. Returns the moved items; items already in that folder are listed separately and left as they are.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceIds` | string[] | yes | Ids of the files and folders to move (list_resources finds them). |
+| `parentId` | string | yes | Id of the folder to move them into, or "root" for the top level. |
 
 ## `create_page`
 
@@ -87,11 +133,11 @@ Add a page right after the page the user is viewing and return its id (reorder w
 
 _File-scoped · destructive_
 
-Rename pages and/or change their icons, several at once. Does not change which page the user is viewing.
+Rename pages, change their icons and/or their canvas color, several at once. Does not change which page the user is viewing.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `updates` | { pageId: string, name?: string, icon?: "arrow" \| "padlock" \| "check" \| "cross" \| "info" \| "question" \| "design" \| "vector" \| "images" \| "table" \| "presentation" \| "blueprint" \| "swatches" \| "bar-chart" \| "line-chart" \| "pie-chart" \| "paper" \| null }[] | yes | One entry per page: the page id plus the fields to change. |
+| `updates` | { pageId: string, name?: string, icon?: "arrow" \| "padlock" \| "check" \| "cross" \| "info" \| "question" \| "design" \| "vector" \| "images" \| "table" \| "presentation" \| "blueprint" \| "swatches" \| "bar-chart" \| "line-chart" \| "pie-chart" \| "paper" \| null, canvasColor?: string \| null }[] | yes | One entry per page: the page id plus the fields to change. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `arrange_pages`
@@ -557,4 +603,249 @@ Returns one result per entry.
 |---|---|---|---|
 | `keyframes` | { name: string, css?: string, newName?: string, delete?: boolean }[] | yes | Keyframes edits, applied in order. |
 | `fileId` | string | yes | The file to operate on. |
+
+## `duplicate_page`
+
+_File-scoped_
+
+OpenPaper extension. Copy a page with everything on it. The copy goes right after the original in the page list, with new node ids; the user's view doesn't change. Returns the new page's id and name (read its contents with get_basic_info({ pageId })).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `pageId` | string | yes | Page to copy. |
+| `name` | string |  | Name for the copy. Defaults to the original's name with "copy". |
+| `fileId` | string | yes | The file to operate on. |
+
+## `delete_pages`
+
+_File-scoped · destructive, consequential_
+
+OpenPaper extension. Delete pages with everything on them, or dividers from the page list. The user can undo it. A file keeps at least one page. Someone viewing a deleted page moves to another one. Only delete pages the user asked you to remove. Returns the page list that's left.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `pageIds` | string[] | yes | Ids of the pages (or dividers) to delete, from get_basic_info. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `group_nodes`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Wrap layers that share a parent in a new frame, placed where the first of them was. Ids stay valid.
+- In a flex layout the frame lays them out the way their parent did (same direction and gap).
+- On the canvas or in a freeform frame, the frame is sized to fit them and they keep their positions.
+Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4F4F5"}. Returns the new frame's id.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeIds` | string[] | yes | Layers to group. They must have the same parent. |
+| `name` | string |  | Layer name for the new frame (default "Group"). |
+| `styles` | Record<string, string \| number> |  | camelCase CSS for the new frame. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `ungroup_nodes`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Remove frames but keep what's in them: each frame's children take its place in its parent (keeping their positions on a freeform canvas), and the frame is deleted. Only Frame layers can be ungrouped. Returns the ids of the layers that were inside.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeIds` | string[] | yes | Frames to ungroup. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `set_node_properties`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Change layer settings that aren't CSS, on several layers at once:
+- isVisible: false hides a layer, like the eye in the layer list (it stays in the file, marked hidden); true shows it again.
+- isLocked: true locks a layer so the user can't select or drag it on the canvas by accident; false unlocks it. Tools still edit locked layers.
+- loop and speed: playback of Video and Lottie layers. loop: false plays once; speed 1 is normal (0.1–16).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `updates` | { nodeIds: string[], isVisible?: boolean, isLocked?: boolean, loop?: boolean, speed?: number }[] | yes | Each entry applies its settings to a list of layers. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `create_comment_thread`
+
+_File-scoped_
+
+OpenPaper extension. Start a comment thread for the user to read in the comments panel and on the canvas: a note, a question or a review finding, pinned to a layer or to a spot on a page. It is signed with your name. Returns the thread id (reply_to_comment_thread adds to it).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `text` | string | yes | The comment. |
+| `nodeId` | string |  | Layer to pin it to. |
+| `pageId` | string |  | Without nodeId: the page to put it on. Defaults to the page the user is viewing. |
+| `position` | { x: number, y: number } |  | With nodeId: where on the layer, from its top-left corner (default 0, 0). Without: the spot on the page's canvas, in canvas coordinates (default: the middle of the user's view). |
+| `fileId` | string | yes | The file to operate on. |
+
+## `reply_to_comment_thread`
+
+_File-scoped_
+
+OpenPaper extension. Reply in a comment thread, signed with your name: answer the user's question, or say how you addressed their feedback (then mark it resolved with set_comment_thread_status). Works on open and resolved threads.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `commentThreadId` | string | yes | Id of the comment thread. |
+| `text` | string | yes | The reply. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `undo`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Undo your most recent change to this file, the way the user's Undo works for theirs. Only changes you made in this session are undone, newest first; the user's edits and other agents' are never touched. Call it again to step further back; redo brings a change back.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `fileId` | string | yes | The file to operate on. |
+
+## `redo`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Redo the change you last undid in this file with undo. Making a new change after an undo ends what can be redone.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `fileId` | string | yes | The file to operate on. |
+
+## `get_version_history`
+
+_File-scoped (fileId optional) · readOnly_
+
+OpenPaper extension. The design's version control: where its folder and repository are, the branch, uncommitted changes (in the design's terms, like Page “Home”), commits not pushed or not pulled yet, the branches, and the commits that changed the design, newest first (hash, message, author, date, pushed). Says tracked: false for a file that isn't under version control.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `limit` | integer |  | Most commits to list (default 20). |
+| `skip` | integer |  | Newest commits to skip, to page back through history. |
+| `fileId` | string |  | The file to operate on. Defaults to the file the user is viewing. |
+
+## `start_version_control`
+
+_File-scoped · destructive, consequential_
+
+OpenPaper extension. Put this design under version control: it is kept as a folder in a Git repository (rewritten a moment after each edit), and save_version commits it. Only do this when the user asks. Give exactly one of:
+- folder: a folder on this computer. Inside a Git repository (a code project, say) the design joins that repository and its branches; anywhere else the folder becomes a new repository. The first version is committed; it is pushed only with push: true, when the repository has a remote.
+- github: a GitHub repository, through an account signed in on this computer (GitHub CLI or Git's credential manager). Name an existing repository ("owner/name") or create one with newRepository (private unless private: false). The first version is committed and pushed.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `folder` | string |  | Absolute path of the folder to keep the design in. |
+| `push` | boolean |  | With folder: also push the first version (default false). |
+| `github` | { repository?: string, newRepository?: { name: string, private?: boolean }, account?: string, localFolder?: string, path?: string } |  | Keep the design in a GitHub repository. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `save_version`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Commit the design as it is now, with a message saying what changed (like a Git commit message). Only the design's folder is committed, even in a code project. push: true also pushes the branch, which publishes it: do that only when the user asked. A warning says when the commit worked but the push didn't.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `message` | string | yes | What changed, e.g. "Add the pricing page". |
+| `push` | boolean |  | Also push to the remote (default false). |
+| `fileId` | string | yes | The file to operate on. |
+
+## `sync_versions`
+
+_File-scoped · destructive, consequential_
+
+OpenPaper extension. push sends this branch's commits to the remote (that publishes them: only when the user asks). pull brings in the remote's new commits on this branch and shows them on the canvas; it needs the design's changes committed first, and only fast-forwards (diverged branches are left for the user to merge).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `direction` | "push" \| "pull" | yes | "push" to send commits, "pull" to bring them in. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `switch_branch`
+
+_File-scoped · destructive, consequential_
+
+OpenPaper extension. Switch the design's repository to another branch and show that branch's version of the design. create: true makes a new branch from the current one and takes uncommitted changes along; switching to an existing branch needs them committed first. In a code project this switches the whole repository, code included, so only do it when the user asks. get_version_history lists the branches.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | Branch name. |
+| `create` | boolean |  | Make a new branch with this name (default false). |
+| `fileId` | string | yes | The file to operate on. |
+
+## `restore_version`
+
+_File-scoped · destructive, consequential_
+
+OpenPaper extension. Put an earlier version of the design (a commit from get_version_history) back on the canvas, as one change the user can undo. It is not committed: save it with save_version to keep it. Or pass discardChanges: true to go back to the last commit, dropping every change not committed yet (comments included).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `commit` | string |  | Hash of the commit to bring back (full or short). |
+| `discardChanges` | boolean |  | Go back to the last commit instead. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `stop_version_control`
+
+_File-scoped · destructive_
+
+OpenPaper extension. Stop keeping this design under version control. Its folder, the repository and its history stay as they are; OpenPaper just stops writing the design there. Only do this when the user asks.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `fileId` | string | yes | The file to operate on. |
+
+## `open_design_folder`
+
+_App-level_
+
+OpenPaper extension. Open a design kept as a folder on this computer (the folder with an openpaper.json, e.g. in a cloned repository, or a code project with one design in it) as a file in OpenPaper, under version control from there. If it's open already, that file is returned. Then call open_file with the fileId.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Absolute path of the design folder, or of the project it is in. |
+
+## `list_live_sites`
+
+_App-level · readOnly_
+
+OpenPaper extension. List the live sites in OpenPaper: the user's own running web apps (dev servers) that they open in OpenPaper to point at elements and have its built-in agent change the code. Each has the URL it runs at, the project folder its code is in, and the editor URL that opens it. Most recently opened first.
+
+## `add_live_site`
+
+_App-level_
+
+OpenPaper extension. Add a live site: a web app the user runs locally (its dev server URL) and the project folder its code is in. It then appears on OpenPaper's home screen; the user opens it from there or with the returned editorUrl. The dev server doesn't need to be running yet. Adding the same URL and folder again returns the existing site.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `url` | string | yes | Where the site runs, e.g. "http://localhost:5173". |
+| `folder` | string |  | Absolute path of the project folder. Omit it to find the folder the running dev server was started from. |
+| `name` | string |  | Display name. Defaults to the project's package.json name or the folder's name. |
+
+## `update_live_site`
+
+_App-level · destructive_
+
+OpenPaper extension. Change a live site's URL, project folder or name. Pass only what changes.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `siteId` | string | yes | The site, from list_live_sites. |
+| `url` | string |  | New URL. |
+| `folder` | string |  | New project folder (absolute path). |
+| `name` | string |  | New display name. |
+
+## `remove_live_site`
+
+_App-level · destructive_
+
+OpenPaper extension. Take a live site out of OpenPaper, with the built-in agent's chat about it. The project folder, its files and the dev server are left as they are.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `siteId` | string | yes | The site, from list_live_sites. |
 

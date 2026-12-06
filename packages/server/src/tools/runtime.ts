@@ -84,7 +84,7 @@ export class ToolRuntime implements McpRuntime {
       result = await Promise.race([
         tool.run(call),
         new Promise<HandlerResult>((resolve) => {
-          timer = setTimeout(() => resolve({ error: 'Tool call timed out. Please check your file then try again.' }), TOOL_TIMEOUT_MS);
+          timer = setTimeout(() => resolve({ error: 'Tool call timed out. Please check your file then try again.' }), tool.timeoutMs ?? TOOL_TIMEOUT_MS);
         }),
       ]);
     } catch (error) {

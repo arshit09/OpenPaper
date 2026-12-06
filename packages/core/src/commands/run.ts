@@ -1,6 +1,6 @@
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
 import { deleteLayers, duplicateLayer, groupLayers, moveLayer, renameLayer, setLayerFlags, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
-import { addComment, replyToComment, setCommentStatus } from '../editing/comments.ts';
+import { addComment, localAuthor, replyToComment, setCommentStatus } from '../editing/comments.ts';
 import { renameFile } from '../editing/file.ts';
 import { addDivider, createPage, deletePage, duplicatePage, updatePage } from '../editing/pages.ts';
 import { placer, type Box, type Placer } from '../editing/placement.ts';
@@ -213,12 +213,12 @@ const COMMANDS: Specs = {
   },
   createComment: {
     label: 'Comment',
-    run: (tx, cmd, ctx) => ({ threadId: addComment(tx, { pageId: cmd.pageId, nodeId: cmd.nodeId, position: cmd.position, text: cmd.text, userName: ctx.userName }) }),
+    run: (tx, cmd, ctx) => ({ threadId: addComment(tx, { pageId: cmd.pageId, nodeId: cmd.nodeId, position: cmd.position, text: cmd.text, author: localAuthor(ctx.userName) }) }),
   },
   replyComment: {
     label: 'Reply',
     run(tx, cmd, ctx) {
-      replyToComment(tx, cmd.threadId, cmd.text, ctx.userName);
+      replyToComment(tx, cmd.threadId, cmd.text, localAuthor(ctx.userName));
       return {};
     },
   },

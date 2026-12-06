@@ -1,7 +1,28 @@
-import { displayName, LOCAL_USER_ID, OpError, setCommentStatus, visibleMessages, visibleThreads, type CommentThread, type PaperDocument } from '@openpaper/core';
-import { record } from './context.ts';
+import {
+  addComment,
+  displayName,
+  LOCAL_USER_ID,
+  OpError,
+  pageIdOfNode,
+  readerOf,
+  replyToComment,
+  setCommentStatus,
+  visibleMessages,
+  visibleThreads,
+  type CommentAuthor,
+  type CommentThread,
+  type PaperDocument,
+} from '@openpaper/core';
+import { activePageId, record, resolvePageId } from './context.ts';
 import { z } from 'zod';
-import { defineTool, ToolError } from './tool.ts';
+import { type Call, defineTool, ToolError } from './tool.ts';
+
+/** An agent signs its comments with its own name, under an id of its own (`agent-claude-code`). */
+function agentAuthor(call: Call): CommentAuthor {
+  const name = call.actor.name?.trim() || 'Agent';
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return { userId: `agent-${slug || 'agent'}`, displayName: name };
+}
 
 function displayNameOf(d: PaperDocument, userId: string): string | null {
   return d.users?.[userId]?.displayName ?? null;
@@ -241,5 +262,75 @@ export const setCommentThreadStatus = defineTool({
       throw error;
     }
     return { data: { commentThreadId: id, status } };
+  },
+});
+
+export const createCommentThread = defineTool({
+  name: 'create_comment_thread',
+  scope: 'file',
+  annotations: { destructiveHint: false },
+  description:
+    'OpenPaper extension. Start a comment thread for the user to read in the comments panel and on the canvas: a note, a question or a review finding, pinned to a layer or to a spot on a page. It is signed with your name. Returns the thread id (reply_to_comment_thread adds to it).',
+  input: z.object({
+    text: z.string().min(1).describe('The comment.'),
+    nodeId: z.string().optional().describe('Layer to pin it to.'),
+    pageId: z.string().optional().describe("Without nodeId: the page to put it on. Defaults to the page the user is viewing."),
+    position: z
+      .object({ x: z.number(), y: z.number() })
+      .optional()
+      .describe("With nodeId: where on the layer, from its top-left corner (default 0, 0). Without: the spot on the page's canvas, in canvas coordinates (default: the middle of the user's view)."),
+  }),
+  summarize: () => 'Commented',
+  async run(call) {
+    const d = call.live.doc;
+    const nodeId = call.args.nodeId;
+    let pageId: string;
+    let position = call.args.position;
+    if (nodeId) {
+      const node = d.nodes[nodeId];
+      if (!node) throw new ToolError(`Node not found: ${nodeId}`);
+      const page = pageIdOfNode(readerOf(d), nodeId);
+      if (!page) throw new ToolError(`Node ${nodeId} isn't on a page`);
+      pageId = page;
+      position ??= { x: 0, y: 0 };
+    } else {
+      pageId = resolvePageId(call, call.args.pageId ?? activePageId(call));
+      if (!position) {
+        const view = call.env.views.viewportFor(d.id, pageId);
+        if (!view) throw new ToolError("Give a position on the page (canvas coordinates), or pin the comment to a layer with nodeId: the user isn't viewing this page.");
+        position = { x: Math.round((view.minX + view.maxX) / 2), y: Math.round((view.minY + view.maxY) / 2) };
+      }
+    }
+    const author = agentAuthor(call);
+    const threadId = call.live.transact(call.actor, 'create_comment_thread', (tx) =>
+      addComment(tx, { pageId, nodeId: nodeId ?? null, position: position!, text: call.args.text, author })
+    );
+    if (nodeId) record(call, [nodeId], 'edit');
+    return { data: { commentThreadId: threadId, pageId, nodeId: call.live.doc.comments[threadId]!.nodeId, authorUserId: author.userId, authorDisplayName: author.displayName } };
+  },
+});
+
+export const replyToCommentThread = defineTool({
+  name: 'reply_to_comment_thread',
+  scope: 'file',
+  annotations: { destructiveHint: false },
+  description:
+    "OpenPaper extension. Reply in a comment thread, signed with your name: answer the user's question, or say how you addressed their feedback (then mark it resolved with set_comment_thread_status). Works on open and resolved threads.",
+  input: z.object({
+    commentThreadId: z.string().min(1).describe('Id of the comment thread.'),
+    text: z.string().min(1).describe('The reply.'),
+  }),
+  summarize: () => 'Replied to a comment',
+  async run(call) {
+    const id = call.args.commentThreadId;
+    const author = agentAuthor(call);
+    try {
+      call.live.transact(call.actor, 'reply_to_comment_thread', (tx) => replyToComment(tx, id, call.args.text, author));
+    } catch (error) {
+      if (error instanceof OpError) throw new ToolError(error.message);
+      throw error;
+    }
+    const t = call.live.doc.comments[id]!;
+    return { data: { commentThreadId: id, status: t.status, messageCount: visibleMessages(t).length, authorUserId: author.userId, authorDisplayName: author.displayName } };
   },
 });

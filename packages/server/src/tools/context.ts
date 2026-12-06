@@ -10,8 +10,17 @@ import type { FileStore } from '../storage.ts';
 import type { ViewRegistry } from '../views.ts';
 import type { ImageGenService } from '../images.ts';
 import type { TailwindService } from '../tailwind.ts';
+import type { SiteStore } from '../sites/store.ts';
+import type { VcsService } from '../vcs/service.ts';
 import { ToolError, type Call, type FileCall } from './tool.ts';
 import { editorHash, firstPageId } from '@openpaper/core';
+
+/** The user's live sites (their own dev servers, framed in OpenPaper). */
+export interface SiteControl {
+  store: SiteStore;
+  /** Take a site out of OpenPaper: its proxy stops and the agent's chat about it goes. The project folder stays. */
+  remove(id: string): Promise<void>;
+}
 
 /** Services available to tool handlers. */
 export interface ToolEnv {
@@ -26,9 +35,14 @@ export interface ToolEnv {
   tailwind: TailwindService;
   images: ImageGenService;
   paths: OpenPaperPaths;
+  /** Version control: designs kept as folders in Git repositories (unset: not available on this server). */
+  vcs?: VcsService;
+  /** Live sites (unset: not available on this server). */
+  sites?: SiteControl;
   baseUrl(): string;
   /** Tell editors an agent opened a file (they may offer to show it). */
   agentOpenedFile(fileId: string, pageId: string | null, agentName: string): void;
+  /** The file list changed (files, folders or live sites): home screens refresh. */
   resourcesChanged(): void;
 }
 
