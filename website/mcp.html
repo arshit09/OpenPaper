@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <title>MCP server · OpenPaper</title>
-    <meta name="description" content="OpenPaper's MCP server speaks Paper's tool set: 37 tools with the same names, parameters and responses, over Streamable HTTP and stdio, plus update_shader." />
+    <meta name="description" content="OpenPaper's MCP server speaks Paper's tool set: 41 tools with the same names, parameters and responses, over Streamable HTTP and stdio, plus 24 of its own so an agent can do anything you can." />
     <meta property="og:title" content="MCP server · OpenPaper" />
-    <meta property="og:description" content="OpenPaper's MCP server speaks Paper's tool set: 37 tools with the same names, parameters and responses, over Streamable HTTP and stdio, plus update_shader." />
+    <meta property="og:description" content="OpenPaper's MCP server speaks Paper's tool set: 41 tools with the same names, parameters and responses, over Streamable HTTP and stdio, plus 24 of its own so an agent can do anything you can." />
     <meta property="og:image" content="assets/brand/openpaper-app-icon-1024.png" />
     <meta name="theme-color" content="#ffffff" />
     <link rel="icon" href="assets/brand/favicon.ico" sizes="any" />
@@ -188,9 +188,9 @@
           <div>
             <nav class="crumbs reveal" aria-label="Breadcrumb"><a href="explore.html">Explore</a><svg class="i"><use href="#i-chevron-right" /></svg>MCP server</nav>
             <h1 class="h1 reveal">Same tools. <em class="s">Same prompts.</em></h1>
-            <p class="lede reveal">All 37 of Paper’s MCP tools, with the same names, parameters and responses. Prompts written for Paper work here unchanged.</p>
+            <p class="lede reveal">All 41 of Paper’s MCP tools, with the same names, parameters and responses, so prompts written for Paper work here unchanged. And 24 of OpenPaper’s own, so an agent can do anything you can.</p>
             <dl class="stats reveal" style="margin-top: 36px">
-              <div><dt>Tools</dt><dd>37<small>+1</small></dd></div>
+              <div><dt>Tools</dt><dd>41<small>+24</small></dd></div>
               <div><dt>Transports</dt><dd>2</dd></div>
               <div><dt>Accounts</dt><dd>0</dd></div>
             </dl>
@@ -254,12 +254,21 @@
           </div>
           <div class="ref reveal">
             <div class="ref-group">
-              <h3>Files &amp; pages<small>7 tools</small></h3>
+              <h3>Files &amp; folders<small>8 tools</small></h3>
               <dl>
                 <div><dt>open_file</dt><dd>Open a file by id or URL so later calls can target it.</dd></div>
-                <div><dt>list_resources</dt><dd>List the files and folders on this computer.</dd></div>
-                <div><dt>create_file</dt><dd>Create a new file and return its id and URL.</dd></div>
+                <div><dt>list_resources</dt><dd>List the files and folders on this computer, or one folder’s contents.</dd></div>
+                <div><dt>create_file</dt><dd>Create a new file, in a folder if you like, and return its id and URL.</dd></div>
+                <div><dt>create_folder</dt><dd>Create a folder, at the top level or inside another one.</dd></div>
                 <div><dt>rename_resource</dt><dd>Rename a file or folder.</dd></div>
+                <div><dt>move_resources</dt><dd>Move files and folders into another folder.</dd></div>
+                <div><dt>archive_resources</dt><dd>Move files and folders to the Archive. Nothing is deleted.</dd></div>
+                <div><dt>unarchive_resources</dt><dd>Bring archived files and folders back.</dd></div>
+              </dl>
+            </div>
+            <div class="ref-group">
+              <h3>Pages<small>3 tools</small></h3>
+              <dl>
                 <div><dt>create_page</dt><dd>Add a page after the one being viewed, without changing the view.</dd></div>
                 <div><dt>update_pages</dt><dd>Rename pages and change their icons, several at once.</dd></div>
                 <div><dt>arrange_pages</dt><dd>Reorder pages and add or remove dividers.</dd></div>
@@ -321,9 +330,47 @@
               </dl>
             </div>
             <div class="ref-group">
-              <h3>OpenPaper<small>1 extension</small></h3>
+              <h3>OpenPaper: layers &amp; pages<small>8 tools</small></h3>
               <dl>
                 <div class="ref-ext"><dt>update_shader</dt><dd>Tune shader layers created with <code>&lt;x-shader&gt;</code> in <code>write_html</code>.</dd></div>
+                <div class="ref-ext"><dt>get_keyframes</dt><dd>Read the file’s CSS animations.</dd></div>
+                <div class="ref-ext"><dt>set_keyframes</dt><dd>Add, change, rename or remove animations.</dd></div>
+                <div class="ref-ext"><dt>group_nodes</dt><dd>Wrap layers in a new frame.</dd></div>
+                <div class="ref-ext"><dt>ungroup_nodes</dt><dd>Remove frames and keep what’s inside them.</dd></div>
+                <div class="ref-ext"><dt>set_node_properties</dt><dd>Hide, show, lock and unlock layers; set video and Lottie playback.</dd></div>
+                <div class="ref-ext"><dt>duplicate_page</dt><dd>Copy a page with everything on it.</dd></div>
+                <div class="ref-ext"><dt>delete_pages</dt><dd>Delete pages or dividers, undoably.</dd></div>
+              </dl>
+            </div>
+            <div class="ref-group">
+              <h3>OpenPaper: comments &amp; undo<small>4 tools</small></h3>
+              <dl>
+                <div class="ref-ext"><dt>create_comment_thread</dt><dd>Leave a note or question on a layer, signed with the agent’s name.</dd></div>
+                <div class="ref-ext"><dt>reply_to_comment_thread</dt><dd>Answer feedback in a thread.</dd></div>
+                <div class="ref-ext"><dt>undo</dt><dd>Undo the agent’s own last change. Yours are never touched.</dd></div>
+                <div class="ref-ext"><dt>redo</dt><dd>Bring an undone change back.</dd></div>
+              </dl>
+            </div>
+            <div class="ref-group">
+              <h3>OpenPaper: versions<small>8 tools</small></h3>
+              <dl>
+                <div class="ref-ext"><dt>get_version_history</dt><dd>Branch, uncommitted changes and the commits that changed the design.</dd></div>
+                <div class="ref-ext"><dt>start_version_control</dt><dd>Keep the design in a folder, a code project or a GitHub repository.</dd></div>
+                <div class="ref-ext"><dt>save_version</dt><dd>Commit the design, and push it when asked.</dd></div>
+                <div class="ref-ext"><dt>sync_versions</dt><dd>Push or pull commits.</dd></div>
+                <div class="ref-ext"><dt>switch_branch</dt><dd>Switch to a branch, or start a new one.</dd></div>
+                <div class="ref-ext"><dt>restore_version</dt><dd>Bring back an earlier version, or discard changes.</dd></div>
+                <div class="ref-ext"><dt>stop_version_control</dt><dd>Stop tracking. The folder and its history stay.</dd></div>
+                <div class="ref-ext"><dt>open_design_folder</dt><dd>Open a design kept in a folder, such as a cloned repository.</dd></div>
+              </dl>
+            </div>
+            <div class="ref-group">
+              <h3>OpenPaper: live sites<small>4 tools</small></h3>
+              <dl>
+                <div class="ref-ext"><dt>list_live_sites</dt><dd>The running web apps you open in OpenPaper.</dd></div>
+                <div class="ref-ext"><dt>add_live_site</dt><dd>Add a dev server and its project folder.</dd></div>
+                <div class="ref-ext"><dt>update_live_site</dt><dd>Change a site’s URL, folder or name.</dd></div>
+                <div class="ref-ext"><dt>remove_live_site</dt><dd>Take a site out of OpenPaper. Its files stay.</dd></div>
               </dl>
             </div>
           </div>
@@ -336,7 +383,7 @@
             <div class="reveal">
               <h2 class="h3">Built to match.</h2>
               <ul class="icon-list">
-                <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>Same names and parameters</b>All 37 tools, so prompts carry over.</span></li>
+                <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>Same names and parameters</b>All 41 tools, so prompts carry over.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>Same ids and shapes</b>IDs like <code>1-0</code> and <code>p-1-0</code>, the same responses and error messages.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>Reimplemented from scratch</b>By studying Paper’s public app and MCP configuration.</span></li>
               </ul>
@@ -347,6 +394,7 @@
                 <li><span class="icon-chip"><svg class="i"><use href="#i-hard-drive" /></svg></span><span><b>Local only</b>No accounts, teams, quotas or cloud sync.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-image" /></svg></span><span><b>Your image keys</b>Generate images with your own OpenAI or Gemini key.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-blend" /></svg></span><span><b>Shader layers</b>Agents can create and edit them.</span></li>
+                <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>The whole app</b>24 more tools: Git versions, live sites, grouping, comments and undo.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-minus" /></svg></span><span><b>No video export yet</b></span></li>
               </ul>
             </div>
@@ -363,7 +411,7 @@
         <div class="cta-strip reveal">
           <div>
             <h2>Point your agent here.</h2>
-            <p>One install, 37 tools, zero accounts.</p>
+            <p>One install, 65 tools, zero accounts.</p>
           </div>
           <div class="cta-row">
             <a class="btn btn-solid" href="download.html"><svg class="i"><use href="#i-download" /></svg>Download</a>

@@ -3579,6 +3579,9 @@ a:hover .link-arrow .i {
   font-size: 10.5px;
   font-weight: 600;
   vertical-align: 1px;
+  /* One piece: under a long tool name it moves to the next line instead of breaking. */
+  display: inline-block;
+  white-space: nowrap;
 }
 /* ---------- Client grid (agents) ---------- */
 .clients {
