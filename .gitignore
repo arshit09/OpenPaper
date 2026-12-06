@@ -16,3 +16,5 @@ apps/desktop/*/gen/
 # local test workspaces
 .openpaper-test/
 .playwright-mcp/
+# personal to-do list
+TODO.txt
