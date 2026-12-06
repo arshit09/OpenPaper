@@ -1,6 +1,6 @@
-import type { CSSProperties } from 'react';
+import { useId, useMemo, type CSSProperties } from 'react';
 import type { AgentRunner } from '@openpaper/core';
-import { AGENT_LOGOS, type AgentLogoId, type AgentLogoPath } from './agentLogos.ts';
+import { AGENT_LOGOS, type AgentLogoArt, type AgentLogoId } from './agentLogos.ts';
 
 /** Each connectable agent's logo, by its connect id (packages/server/src/harness.ts). */
 const HARNESS_LOGOS: Record<string, AgentLogoId> = {
@@ -31,13 +31,14 @@ interface MarkProps {
 }
 
 function Logo({ logo, size = 14, className, style }: MarkProps & { logo: AgentLogoId | undefined }) {
-  if (!logo) return <span className={`op-runner-mark${className ? ` ${className}` : ''}`} style={{ width: size, height: size, ...style }} aria-hidden />;
-  const mark: AgentLogoPath = AGENT_LOGOS[logo];
-  return (
-    <svg width={size} height={size} viewBox={mark.viewBox} className={`op-runner-mark${className ? ` ${className}` : ''}`} style={style} aria-hidden>
-      <path d={mark.d} fill="currentColor" fillRule={mark.evenodd ? 'evenodd' : undefined} />
-    </svg>
-  );
+  // Gradients, masks and filters are found by id, so each drawing gets its own: two copies of one logo on the
+  // page would otherwise share ids, and one inside a closed menu can blank the other's colours.
+  const prefix = `op-logo-${useId().replace(/[^\w-]/g, '')}-`;
+  const body = useMemo(() => (logo ? { __html: AGENT_LOGOS[logo].body.replaceAll('{id}', prefix) } : undefined), [logo, prefix]);
+  const cls = `op-runner-mark${className ? ` ${className}` : ''}`;
+  if (!logo) return <span className={cls} style={{ width: size, height: size, ...style }} aria-hidden />;
+  const mark: AgentLogoArt = AGENT_LOGOS[logo];
+  return <svg width={size} height={size} viewBox={mark.viewBox} className={cls} style={style} aria-hidden dangerouslySetInnerHTML={body} />;
 }
 
 /** The logo of the coding agent that answers: Claude Code, Codex, Antigravity or Claude (API key). */
