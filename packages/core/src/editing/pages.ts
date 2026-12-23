@@ -2,7 +2,7 @@ import { newPageRecord, pageRootNode } from '../model/document.ts';
 import { duplicateSubtree, OpError } from '../model/ops.ts';
 import { subtreeOf } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
-import type { PageListItem, PageRecord } from '../model/types.ts';
+import type { PageListItem, PageRecord, RulerGuides } from '../model/types.ts';
 
 /**
  * Page edits. A page is a PageRecord, its PageRoot node and its entry in the page list; these keep the three
@@ -31,8 +31,21 @@ export function createPage(tx: Transaction, opts: { name?: string; icon?: string
   return page;
 }
 
-/** Change a page's name, icon or canvas colour (`null` icon/colour clears it). */
-export function updatePage(tx: Transaction, pageId: string, patch: { name?: string; icon?: string | null; canvasColor?: string | null }): PageRecord {
+/** Most ruler guides kept per direction. */
+const MAX_GUIDES = 200;
+
+/** Positions in order, rounded to 0.01px, without repeats. */
+function cleanGuides(positions: readonly number[]): number[] {
+  const clean = positions.filter(Number.isFinite).map((n) => Math.round(n * 100) / 100 || 0);
+  return [...new Set(clean)].sort((a, b) => a - b).slice(0, MAX_GUIDES);
+}
+
+/** Change a page's name, icon, canvas colour or ruler guides (`null` icon/colour/guides clears it). */
+export function updatePage(
+  tx: Transaction,
+  pageId: string,
+  patch: { name?: string; icon?: string | null; canvasColor?: string | null; guides?: Partial<RulerGuides> | null }
+): PageRecord {
   if (tx.getPageList().find((p) => p.id === pageId)?.type === 'divider') throw new OpError(`${pageId} is a divider, which has no name or icon`);
   const page = tx.getPage(pageId);
   if (!page) throw new OpError(`Page not found: ${pageId}`);
@@ -42,6 +55,11 @@ export function updatePage(tx: Transaction, pageId: string, patch: { name?: stri
   if (patch.canvasColor !== undefined) {
     if (patch.canvasColor) next.canvasColor = patch.canvasColor;
     else delete next.canvasColor;
+  }
+  if (patch.guides !== undefined) {
+    const guides = { x: cleanGuides(patch.guides?.x ?? []), y: cleanGuides(patch.guides?.y ?? []) };
+    if (guides.x.length || guides.y.length) next.guides = guides;
+    else delete next.guides;
   }
   tx.putPage(next);
   return next;
@@ -66,6 +84,7 @@ export function duplicatePage(tx: Transaction, pageId: string): PageRecord {
   const page = tx.getPage(pageId);
   if (!page) throw new OpError(`Page not found: ${pageId}`);
   const copy = newPageRecord(tx.nextPageId(), `${page.name} copy`, page.icon);
+  if (page.guides) copy.guides = { x: [...page.guides.x], y: [...page.guides.y] };
   tx.putPage(copy);
   const root = pageRootNode(copy.id);
   tx.putNode(root);

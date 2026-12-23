@@ -1,6 +1,7 @@
 import type { NewNode } from '../model/ops.ts';
-import type { TextRun, TokenType } from '../model/types.ts';
+import type { LayoutGuide, RulerGuides, TextRun, TokenType } from '../model/types.ts';
 import type { StyleInput } from '../editing/styles.ts';
+import type { SvgPaintPatch } from '../editing/svg-paint.ts';
 
 /**
  * Edits the editor UI sends to the server. Each runs one of the core edits that MCP tools use too, so a change
@@ -29,17 +30,30 @@ export type EditorCommand =
   | { type: 'setShaderFrame'; frames: Record<string, number> }
   /** runs: rich text (text runs with inline styles); without them the node becomes plain `text`. */
   | { type: 'setText'; nodeId: string; text: string; runs?: TextRun[] }
+  /** The same for several layers at once (find and replace): one undo step. */
+  | { type: 'setTexts'; items: Array<{ nodeId: string; text: string; runs?: TextRun[] }> }
   | { type: 'rename'; nodeId: string; name: string }
+  | { type: 'renameLayers'; items: Array<{ nodeId: string; name: string }> }
   | { type: 'delete'; nodeIds: string[] }
   /** styles: applied to the layer once it has moved (its spot in the new parent, say). */
   | { type: 'move'; moves: Array<{ nodeId: string; parentId: string; index?: number; styles?: StyleInput }> }
-  /** place: per source id, where its copy goes (child index, styles such as a drop position) instead of the default spot. */
+  /** place: per source id, where its copy goes (parent, child index, styles such as a drop position) instead of the default spot. */
   | {
       type: 'duplicate';
       nodeIds: string[];
       offset?: { x: number; y: number };
-      place?: Record<string, { index?: number; styles?: StyleInput }>;
+      place?: Record<string, { parentId?: string; index?: number; styles?: StyleInput }>;
     }
+  /** Several copies of each layer in one step (a repeated grid). Each entry is one round of copies, like `place` above. */
+  | { type: 'repeat'; nodeIds: string[]; copies: Array<Record<string, { index?: number; styles?: StyleInput }>> }
+  /** Scale layers with everything in them. styles: applied to the layer afterwards (its new spot). */
+  | { type: 'scale'; items: Array<{ nodeId: string; factor: number; styles?: StyleInput }> }
+  /** Vector layers: colours and line width of the drawing (null takes the fill or stroke off). */
+  | { type: 'setSvgPaint'; nodeIds: string[]; paint: SvgPaintPatch }
+  /** Frames: columns, rows and grids to line layers up with (null takes them off). */
+  | { type: 'setLayoutGuides'; nodeIds: string[]; guides: LayoutGuide[] | null }
+  /** The bottom layer clips the others to its shape. */
+  | { type: 'mask'; nodeIds: string[] }
   | { type: 'setFlags'; nodeIds: string[]; isVisible?: boolean; isLocked?: boolean }
   /** Video and Lottie layers: loop (false plays once) and speed (1 = normal). */
   | { type: 'setPlayback'; nodeIds: string[]; loop?: boolean; speed?: number }
@@ -47,7 +61,7 @@ export type EditorCommand =
   | { type: 'group'; nodeIds: string[]; label?: string; styles?: StyleInput; ordered?: boolean }
   | { type: 'ungroup'; nodeIds: string[] }
   | { type: 'createPage'; name?: string }
-  | { type: 'updatePage'; pageId: string; name?: string; icon?: string | null; canvasColor?: string | null }
+  | { type: 'updatePage'; pageId: string; name?: string; icon?: string | null; canvasColor?: string | null; guides?: RulerGuides | null }
   /** A page with everything on it, or a divider. */
   | { type: 'deletePage'; pageId: string }
   | { type: 'duplicatePage'; pageId: string }
@@ -66,6 +80,8 @@ export interface CommandResults {
   createNodes: { ids: string[] };
   insertHtml: { ids: string[] };
   duplicate: { ids: string[] };
+  repeat: { ids: string[] };
+  mask: { ids: string[] };
   group: { ids: string[] };
   ungroup: { ids: string[] };
   createPage: { pageId: string };

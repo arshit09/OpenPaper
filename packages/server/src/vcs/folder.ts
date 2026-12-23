@@ -90,6 +90,7 @@ const NODE_KEYS = [
   'attrs',
   'props',
   'imageGeneration',
+  'layoutGuides',
   'styles',
   'children',
 ];

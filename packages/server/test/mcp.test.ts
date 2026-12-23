@@ -384,6 +384,44 @@ describe('OpenPaper features through MCP', () => {
     expect(body(await call('get_children', { fileId, nodeId: boardId })).children.map((c: any) => c.id)).toEqual(ids);
   });
 
+  it('sets guides, vector colours and masks, and scales a layer with its contents', async () => {
+    const html = '<div style="position:absolute;left:10px;top:10px;width:100px;height:60px;border-radius:8px"><p>Big</p></div><svg style="position:absolute;left:60px;top:20px" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="red" stroke-width="2"><path d="M4 12h16"/></svg>';
+    const stage = body(await call('create_artboard', { fileId, name: 'Stage', styles: { width: '300px', height: '200px', display: 'block', position: 'relative' } }));
+    const stageId = stage.id ?? stage.nodeId ?? stage.artboardId;
+    await call('write_html', { fileId, targetNodeId: stageId, mode: 'insert-children', html });
+    const [frame, icon] = body(await call('get_children', { fileId, nodeId: stageId })).children;
+    const guides = [{ type: 'columns', count: 4, gutter: 16, margin: 20 }, { type: 'grid', size: 8 }];
+
+    const set = body(
+      await call('set_node_properties', {
+        fileId,
+        updates: [
+          { nodeIds: [stageId], layoutGuides: guides },
+          { nodeIds: [icon.id], vectorStroke: 'var(--ink)', vectorStrokeWidth: 3 },
+          { nodeIds: [frame.id], scale: 1.5 },
+          { nodeIds: [frame.id], vectorFill: 'red' },
+        ],
+      })
+    );
+    expect(set.errors).toEqual([{ nodeId: frame.id, error: expect.stringMatching(/not a vector layer/) }]);
+    expect(body(await call('get_node_info', { fileId, nodeId: stageId })).layoutGuides).toEqual(guides);
+    expect(body(await call('get_node_info', { fileId, nodeId: icon.id })).vector).toEqual({ fill: null, stroke: 'var(--ink)', strokeWidth: 3 });
+    expect(body(await call('get_computed_styles', { fileId, nodeIds: [frame.id] })).styles[frame.id]).toMatchObject({ width: '150px', borderRadius: '12px', left: '10px' });
+
+    const mask = await call('group_nodes', { fileId, nodeIds: [frame.id, icon.id], mask: true, name: 'Badge' });
+    const masked = body(mask);
+    expect(masked).toMatchObject({ name: 'Badge', parentId: stageId, childIds: [frame.id, icon.id] });
+    expect(body(await call('get_computed_styles', { fileId, nodeIds: [masked.groupId] })).styles[masked.groupId]).toMatchObject({ overflow: 'clip', borderRadius: '12px' });
+
+    const page = body(await call('get_basic_info', { fileId }));
+    const updated = body(await call('update_pages', { fileId, updates: [{ pageId: page.pageId, guides: { x: [200, 100, 100] } }] }));
+    expect(updated.updates[0].guides).toEqual({ x: [100, 200], y: [] });
+    expect(body(await call('get_basic_info', { fileId })).guides).toEqual({ x: [100, 200], y: [] });
+    await call('update_pages', { fileId, updates: [{ pageId: page.pageId, guides: null }] });
+    expect(body(await call('get_basic_info', { fileId })).guides).toBeUndefined();
+    await call('delete_nodes', { fileId, nodeIds: [stageId] });
+  });
+
   it("comments under the agent's own name", async () => {
     const thread = body(await call('create_comment_thread', { fileId, nodeId: boardId, text: 'Is this the final copy?' }));
     expect(thread.authorUserId).toMatch(/^agent-/);

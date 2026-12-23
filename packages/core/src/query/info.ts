@@ -1,3 +1,4 @@
+import { readSvgPaint } from '../editing/svg-paint.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { displayName, primaryImageUrl } from '../model/labels.ts';
 import type { DocReader } from '../model/transaction.ts';
@@ -135,6 +136,8 @@ export function basicInfo(reader: DocReader, opts: BasicInfoOptions) {
     out.truncated = true;
     out.truncatedMessage = `Showing first ${LIMITS.artboards} of ${artboards.length} artboards`;
   }
+  // OpenPaper extension: the lines the user pulled out of the rulers on this page.
+  if (page.guides) out.guides = page.guides;
   out.pages = describePageList(reader, opts.activePageId);
   out.fontFamilies = fontFamiliesUsed(reader);
   out.tokens = { items: filterTokens(reader.getTokens()).map((t) => ({ name: tokenCssName(t), value: t.value })) };
@@ -210,6 +213,9 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
   // OpenPaper extension: shader settings (edit them with update_shader).
   const shader = shaderDef(node.component);
   if (shader) out.shader = { type: shader.name, props: node.props ?? {} };
+  // OpenPaper extensions: columns, rows and grids on a frame, and the colours of a drawing (set_node_properties sets both).
+  if (node.layoutGuides?.length) out.layoutGuides = node.layoutGuides;
+  if (node.component === 'SVG' && node.svg) out.vector = readSvgPaint(node.svg);
   return out;
 }
 

@@ -104,7 +104,7 @@ export const TOOL_GROUPS: ReadonlyArray<{ title: string; tools: readonly string[
 export const SUMMARIES: Readonly<Record<string, string>> = {
   write_html: 'Turn HTML into design layers, inside a node or in its place.',
   finish_working_on_nodes: 'Say you are done with nodes, so the editor stops showing you at work on them.',
-  set_node_properties: 'Hide, show, lock or unlock layers, and set video and Lottie playback.',
+  set_node_properties: 'Hide, show, lock, unlock or scale layers; set layout guides, vector colors and playback.',
   sync_versions: "Push this branch's commits to the remote, or pull its new ones.",
   open_design_folder: 'Open a design kept as a folder on this computer (one with an openpaper.json).',
   get_guide: 'Read a detailed guide: how to use these tools, shaders, animation, generated images and more.',

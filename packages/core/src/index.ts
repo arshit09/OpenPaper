@@ -23,6 +23,8 @@ export * from './editing/insert.ts';
 export * from './editing/placement.ts';
 export * from './editing/styles.ts';
 export * from './editing/layers.ts';
+export * from './editing/scale.ts';
+export * from './editing/svg-paint.ts';
 export * from './editing/html.ts';
 export * from './editing/pages.ts';
 export * from './editing/tokens.ts';

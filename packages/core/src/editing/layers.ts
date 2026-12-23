@@ -3,7 +3,7 @@ import { canHaveChildren, createSubtree, deleteSubtree, duplicateSubtree, moveNo
 import { applyTextRuns } from '../model/text-runs.ts';
 import { isAncestorOf } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
-import type { LayoutMap, NodeRecord, TextRun } from '../model/types.ts';
+import type { LayoutGuide, LayoutMap, NodeRecord, TextRun } from '../model/types.ts';
 import { displayName } from '../model/labels.ts';
 import { stripInertStyles } from '../styles/normalize.ts';
 import { boxOf, type Placer } from './placement.ts';
@@ -84,6 +84,27 @@ export function setPlayback(tx: Transaction, id: string, playback: { loop?: bool
     }
     if (Object.keys(attrs).length) n.attrs = attrs;
     else delete n.attrs;
+  });
+}
+
+const GUIDE_LIMIT = 8;
+const whole = (n: unknown, min: number, max: number, fallback: number) => {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v * 100) / 100)) : fallback;
+};
+
+/** Set the columns, rows and grids drawn over a frame (an empty list or null takes them off). */
+export function setLayoutGuides(tx: Transaction, id: string, guides: readonly LayoutGuide[] | null): void {
+  const node = nodeOf(tx, id);
+  if (node.component !== 'Frame') throw new OpError(`"${displayName(node)}" is a ${node.component}: only frames have layout guides`);
+  const next = (guides ?? []).slice(0, GUIDE_LIMIT).map((g): LayoutGuide =>
+    g.type === 'grid'
+      ? { type: 'grid', size: whole(g.size, 1, 1000, 8) }
+      : { type: g.type === 'rows' ? 'rows' : 'columns', count: Math.round(whole(g.count, 1, 100, 12)), gutter: whole(g.gutter, 0, 1000, 20), margin: whole(g.margin, 0, 5000, 0) }
+  );
+  tx.updateNode(id, (n) => {
+    if (next.length) n.layoutGuides = next;
+    else delete n.layoutGuides;
   });
 }
 
@@ -246,6 +267,44 @@ export function groupLayers(tx: Transaction, ids: readonly string[], opts: { lab
   });
   if (opts.styles) applyStyles(tx, frame.id, opts.styles);
   return frame.id;
+}
+
+/**
+ * Use the bottom layer of a selection as a mask for the ones above it: they go into a frame with its box and
+ * corners that clips them. A vector layer masks with its own shape. Returns the new frame.
+ */
+export function maskLayers(tx: Transaction, ids: readonly string[]): string {
+  const nodes = ids.map((id) => tx.getNode(id)).filter((n): n is NodeRecord => !!n);
+  if (nodes.length < 2) throw new OpError('Select the mask and at least one layer above it');
+  const parent = tx.getNode(nodes[0]!.parentId!)!;
+  if (nodes.some((n) => n.parentId !== parent.id)) throw new OpError('Only layers with the same parent can be masked');
+  if (nodes.some((n) => !isFreeform(parent) && n.styles.position !== 'absolute')) throw new OpError('Layers in a flex layout can’t be masked: they don’t overlap');
+  const mask = [...nodes].sort((a, b) => parent.children.indexOf(a.id) - parent.children.indexOf(b.id))[0]!;
+  if (mask.component !== 'Rectangle' && mask.component !== 'Frame' && mask.component !== 'SVG' && mask.component !== 'Image') {
+    throw new OpError(`"${displayName(mask)}" is a ${mask.component}: put a shape at the bottom to mask with`);
+  }
+  const rects = nodes.map(positionedRect);
+  const box = positionedRect(mask);
+  const frameId = groupLayers(tx, ids, { label: 'Mask group' });
+  // groupLayers sized the frame to all of them; the mask alone decides here.
+  const dx = Math.min(...rects.map((r) => r.left)) - box.left;
+  const dy = Math.min(...rects.map((r) => r.top)) - box.top;
+  for (const id of tx.getNode(frameId)!.children) {
+    const r = positionedRect(tx.getNode(id)!);
+    patchStyles(tx, id, { left: `${r.left + dx}px`, top: `${r.top + dy}px` });
+  }
+  const radius = Object.fromEntries(Object.entries(mask.styles).filter(([k]) => /^border.*Radius$/.test(k)));
+  const svg = mask.component === 'SVG' && mask.svg ? `url("data:image/svg+xml,${encodeURIComponent(mask.svg).replace(/['()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}")` : null;
+  applyStyles(tx, frameId, {
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: mask.styles.width ?? `${box.width}px`,
+    height: mask.styles.height ?? `${box.height}px`,
+    overflow: 'clip',
+    ...radius,
+    ...(svg ? { maskImage: svg, maskSize: '100% 100%', maskRepeat: 'no-repeat' } : {}),
+  });
+  return frameId;
 }
 
 /** Take frames' children out into the frames' parents, in their place, and remove the frames. Returns the children. */

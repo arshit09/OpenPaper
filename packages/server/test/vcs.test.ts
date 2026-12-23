@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDocument, createSubtree, Transaction, type PaperDocument } from '@openpaper/core';
+import { createDocument, createSubtree, setLayoutGuides, Transaction, updatePage, type PaperDocument } from '@openpaper/core';
 import { DocumentHub, type ActorRef } from '../src/hub.ts';
 import { resolvePaths } from '../src/paths.ts';
 import { FileStore } from '../src/storage.ts';
@@ -67,6 +67,19 @@ describe('design folder format', () => {
     // Counters are worked out from the ids: new ids never clash with existing ones.
     expect(back.counters.nodes).toBeGreaterThanOrEqual(doc.counters.nodes);
     expect(back.counters.pages).toBe(doc.counters.pages);
+  });
+
+  it('keeps the ruler guides of a page and the layout guides of a frame', () => {
+    const doc = sampleDoc();
+    const pageId = doc.pageList[0]!.id;
+    const boardId = doc.nodes[doc.pages[pageId]!.rootId]!.children[0]!;
+    const tx = new Transaction(doc);
+    updatePage(tx, pageId, { guides: { x: [120], y: [40, 80] } });
+    setLayoutGuides(tx, boardId, [{ type: 'columns', count: 12, gutter: 24, margin: 16 }]);
+    const files = designFiles(tx.commit().doc);
+    const back = parseDesign((p) => files.get(p));
+    expect(back.pages[pageId]!.guides).toEqual({ x: [120], y: [40, 80] });
+    expect(back.nodes[boardId]!.layoutGuides).toEqual([{ type: 'columns', count: 12, gutter: 24, margin: 16 }]);
   });
 
   it('writes one property per line, keys in a fixed order, and finds the media used', () => {

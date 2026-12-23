@@ -192,6 +192,7 @@ export function duplicateSubtree(
       ...(src.attrs ? { attrs: { ...src.attrs } } : {}),
       ...(src.textRuns ? { textRuns: cloneRuns(src.textRuns) } : {}),
       ...(src.props ? { props: structuredClone(src.props) } : {}),
+      ...(src.layoutGuides ? { layoutGuides: structuredClone(src.layoutGuides) } : {}),
     };
     delete copy.imageGeneration;
     if (src.imageGeneration?.status === 'ready') copy.imageGeneration = { ...src.imageGeneration };

@@ -10,6 +10,7 @@ import {
   parseFileReference,
   readerOf,
   updatePage,
+  type RulerGuides,
 } from '@openpaper/core';
 import type { ResourceEntry } from '../storage.ts';
 import { activePageId, editorUrl, layoutFor, resolvePageId } from './context.ts';
@@ -358,7 +359,7 @@ export const updatePages = defineTool({
   scope: 'file',
   annotations: { destructiveHint: true },
   description:
-    'Rename pages, change their icons and/or their canvas color, several at once. Does not change which page the user is viewing.',
+    'Rename pages, change their icons, canvas color and/or ruler guides, several at once. Does not change which page the user is viewing.',
   input: z.object({
     updates: z
       .array(
@@ -371,20 +372,25 @@ export const updatePages = defineTool({
             .nullable()
             .optional()
             .describe("OpenPaper extension: the color of the canvas behind the page's artboards (any CSS color), or null for the editor's default."),
+          guides: z
+            .object({ x: z.array(z.number()).default([]).describe('Vertical lines.'), y: z.array(z.number()).default([]).describe('Horizontal lines.') })
+            .nullable()
+            .optional()
+            .describe('OpenPaper extension: the ruler guides on the page, in canvas px. Replaces the ones there (get_basic_info lists them); null removes them all. The user can snap layers to them.'),
         })
       )
       .describe('One entry per page: the page id plus the fields to change.'),
   }),
   async run(call) {
     const live = call.live;
-    const items = call.args.updates as Array<{ pageId: string; name?: string; icon?: string | null; canvasColor?: string | null }>;
+    const items = call.args.updates as Array<{ pageId: string; name?: string; icon?: string | null; canvasColor?: string | null; guides?: RulerGuides | null }>;
     if (!items.length) throw new ToolError('No updates provided');
-    const updates: Array<{ pageId: string; name: string; icon: string | null; canvasColor?: string }> = [];
+    const updates: Array<{ pageId: string; name: string; icon: string | null; canvasColor?: string; guides?: RulerGuides }> = [];
     const errors: Array<{ pageId: string; error: string }> = [];
     live.transact(call.actor, 'update_pages', (tx) => {
       for (const u of items) {
-        if (u.name === undefined && u.icon === undefined && u.canvasColor === undefined) {
-          errors.push({ pageId: u.pageId, error: 'Nothing to update: pass name, icon or canvasColor' });
+        if (u.name === undefined && u.icon === undefined && u.canvasColor === undefined && u.guides === undefined) {
+          errors.push({ pageId: u.pageId, error: 'Nothing to update: pass name, icon, canvasColor or guides' });
           continue;
         }
         if (u.canvasColor && !CSS_COLOR.test(u.canvasColor.trim())) {
@@ -392,12 +398,13 @@ export const updatePages = defineTool({
           continue;
         }
         try {
-          const next = updatePage(tx, u.pageId, { name: u.name, icon: u.icon, canvasColor: u.canvasColor === undefined ? undefined : u.canvasColor?.trim() || null });
+          const next = updatePage(tx, u.pageId, { name: u.name, icon: u.icon, canvasColor: u.canvasColor === undefined ? undefined : u.canvasColor?.trim() || null, guides: u.guides });
           updates.push({
             pageId: next.id,
             name: next.name,
             icon: next.icon && (PAGE_ICONS as readonly string[]).includes(next.icon) ? next.icon : null,
             ...(next.canvasColor ? { canvasColor: next.canvasColor } : {}),
+            ...(next.guides ? { guides: next.guides } : {}),
           });
         } catch (error) {
           if (!(error instanceof OpError)) throw error;

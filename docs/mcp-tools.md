@@ -135,11 +135,11 @@ Add a page right after the page the user is viewing and return its id (reorder w
 
 _File-scoped · destructive_ · `openpaper update-pages`
 
-Rename pages, change their icons and/or their canvas color, several at once. Does not change which page the user is viewing.
+Rename pages, change their icons, canvas color and/or ruler guides, several at once. Does not change which page the user is viewing.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `updates` | { pageId: string, name?: string, icon?: "arrow" \| "padlock" \| "check" \| "cross" \| "info" \| "question" \| "design" \| "vector" \| "images" \| "table" \| "presentation" \| "blueprint" \| "swatches" \| "bar-chart" \| "line-chart" \| "pie-chart" \| "paper" \| null, canvasColor?: string \| null }[] | yes | One entry per page: the page id plus the fields to change. |
+| `updates` | { pageId: string, name?: string, icon?: "arrow" \| "padlock" \| "check" \| "cross" \| "info" \| "question" \| "design" \| "vector" \| "images" \| "table" \| "presentation" \| "blueprint" \| "swatches" \| "bar-chart" \| "line-chart" \| "pie-chart" \| "paper" \| null, canvasColor?: string \| null, guides?: { x?: number[], y?: number[] } \| null }[] | yes | One entry per page: the page id plus the fields to change. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `arrange_pages`
@@ -187,6 +187,7 @@ _File-scoped · readOnly_ · `openpaper get-node-info`
 Details about one node: size, visibility, lock state, parent, child ids, text (Text nodes), canvas position (worldX/worldY) and position inside its parent (x/y).
 - Nodes with an AI-generated image also report imageGeneration: status is "processing", "ready" or "error", and output is "raster" or "svg". Call again later to see whether generation is done.
 - Text with mixed styles (a bold word, a link) also reports textRuns: the text in order, each part with the inline styles that override the node's own.
+- Frames with layout guides (columns, rows, a grid) also report layoutGuides, and SVG layers report vector: the drawing's fill, stroke and strokeWidth. set_node_properties changes both.
 - Positions are null when they depend on layout that has not been measured.
 
 | Parameter | Type | Required | Description |
@@ -676,12 +677,14 @@ OpenPaper extension. Wrap layers that share a parent in a new frame, placed wher
 - In a flex layout the frame lays them out the way their parent did (same direction and gap).
 - On the canvas or in a freeform frame, the frame is sized to fit them and they keep their positions.
 Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4F4F5"}. Returns the new frame's id.
+- mask: true uses the lowest of the layers (the first in the layer order) as a mask: the frame takes its place, size and shape, and clips the others to it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `nodeIds` | string[] | yes | Layers to group. They must have the same parent. |
 | `name` | string |  | Layer name for the new frame (default "Group"). |
 | `styles` | Record<string, string \| number> |  | camelCase CSS for the new frame. |
+| `mask` | boolean |  | Clip the layers to the shape of the lowest one. Needs two or more layers. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `ungroup_nodes`
@@ -703,10 +706,13 @@ OpenPaper extension. Change layer settings that aren't CSS, on several layers at
 - isVisible: false hides a layer, like the eye in the layer list (it stays in the file, marked hidden); true shows it again.
 - isLocked: true locks a layer so the user can't select or drag it on the canvas by accident; false unlocks it. Tools still edit locked layers.
 - loop and speed: playback of Video and Lottie layers. loop: false plays once; speed 1 is normal (0.1–16).
+- layoutGuides: columns, rows and grids drawn over a frame for the user to line layers up with, e.g. [{"type": "columns", "count": 12, "gutter": 20, "margin": 40}]. They don't lay anything out and never show in exports. Replaces the frame's guides; null removes them.
+- vectorFill, vectorStroke and vectorStrokeWidth: the colors and line width of an SVG layer's drawing. null takes the fill or the stroke off.
+- scale: resize a layer with everything in it (text, borders, radii, gaps, positions) by a factor, e.g. 1.5. To change only the box, set width and height with update_styles instead.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `updates` | { nodeIds: string[], isVisible?: boolean, isLocked?: boolean, loop?: boolean, speed?: number }[] | yes | Each entry applies its settings to a list of layers. |
+| `updates` | { nodeIds: string[], isVisible?: boolean, isLocked?: boolean, loop?: boolean, speed?: number, layoutGuides?: any[] \| null, vectorFill?: string \| null, vectorStroke?: string \| null, vectorStrokeWidth?: number, scale?: number }[] | yes | Each entry applies its settings to a list of layers. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `create_comment_thread`

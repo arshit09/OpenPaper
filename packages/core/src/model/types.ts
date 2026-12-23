@@ -55,6 +55,17 @@ export interface NodeRecord {
   imageGeneration?: ImageGenerationState;
   /** Shader layers: effect parameters by library name (colours as CSS colours, `frame` in ms). */
   props?: ShaderProps;
+  /** Frames: columns, rows and grids drawn over the frame to line layers up with. Never rendered or exported. */
+  layoutGuides?: LayoutGuide[];
+}
+
+/** A layout guide on a frame: columns or rows that share its width or height equally, or a square grid. Sizes in px. */
+export type LayoutGuide = { type: 'columns' | 'rows'; count: number; gutter: number; margin: number } | { type: 'grid'; size: number };
+
+/** Lines pulled out of the rulers, in canvas px: `x` are vertical lines, `y` horizontal ones. */
+export interface RulerGuides {
+  x: number[];
+  y: number[];
 }
 
 export interface PageRecord {
@@ -66,6 +77,8 @@ export interface PageRecord {
   rootId: string;
   /** Canvas background color for this page. */
   canvasColor?: string;
+  /** Ruler guides on this page's canvas. */
+  guides?: RulerGuides;
 }
 
 export type PageListItem = { type: 'page'; id: string } | { type: 'divider'; id: string };

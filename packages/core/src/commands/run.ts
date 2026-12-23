@@ -1,5 +1,7 @@
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
-import { deleteLayers, duplicateLayer, groupLayers, moveLayer, renameLayer, setLayerFlags, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
+import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
+import { scaleLayer } from '../editing/scale.ts';
+import { setSvgPaint } from '../editing/svg-paint.ts';
 import { addComment, localAuthor, replyToComment, setCommentStatus } from '../editing/comments.ts';
 import { renameFile } from '../editing/file.ts';
 import { addDivider, createPage, deletePage, duplicatePage, updatePage } from '../editing/pages.ts';
@@ -93,6 +95,20 @@ const COMMANDS: Specs = {
       return {};
     },
   },
+  setTexts: {
+    label: 'Replace text',
+    run(tx, cmd) {
+      for (const i of cmd.items) setText(tx, i.nodeId, i.runs?.length ? { runs: i.runs } : { text: i.text });
+      return {};
+    },
+  },
+  renameLayers: {
+    label: 'Rename layers',
+    run(tx, cmd) {
+      for (const i of cmd.items) renameLayer(tx, i.nodeId, i.name);
+      return {};
+    },
+  },
   rename: {
     label: 'Rename',
     run(tx, cmd) {
@@ -127,10 +143,54 @@ const COMMANDS: Specs = {
         if (!src?.parentId) continue;
         const place = cmd.place?.[id];
         if (!placers.has(src.parentId)) placers.set(src.parentId, canvasPlacer(tx, src.parentId, ctx));
-        ids.push(duplicateLayer(tx, id, { index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(src.parentId) }).rootId);
+        ids.push(duplicateLayer(tx, id, { parentId: place?.parentId, index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(src.parentId) }).rootId);
       }
       return { ids };
     },
+  },
+  repeat: {
+    label: 'Repeat',
+    run(tx, cmd) {
+      const ids: string[] = [];
+      // Every round goes after the one before it, so the copies stack in reading order.
+      const last = new Map<string, string>();
+      for (const round of cmd.copies) {
+        for (const id of cmd.nodeIds) {
+          const parent = tx.getNode(tx.getNode(id)?.parentId ?? '');
+          if (!parent || !round[id]) continue;
+          const index = round[id].index ?? parent.children.indexOf(last.get(id) ?? id) + 1;
+          const copy = duplicateLayer(tx, id, { index, styles: round[id].styles ?? {} }).rootId;
+          last.set(id, copy);
+          ids.push(copy);
+        }
+      }
+      return { ids };
+    },
+  },
+  scale: {
+    label: 'Scale',
+    run(tx, cmd) {
+      for (const i of cmd.items) scaleLayer(tx, i.nodeId, i.factor, i.styles);
+      return {};
+    },
+  },
+  setSvgPaint: {
+    label: 'Edit vector',
+    run(tx, cmd) {
+      for (const id of cmd.nodeIds) setSvgPaint(tx, id, cmd.paint);
+      return {};
+    },
+  },
+  setLayoutGuides: {
+    label: 'Edit layout guides',
+    run(tx, cmd) {
+      for (const id of cmd.nodeIds) setLayoutGuides(tx, id, cmd.guides);
+      return {};
+    },
+  },
+  mask: {
+    label: 'Mask',
+    run: (tx, cmd) => ({ ids: [maskLayers(tx, cmd.nodeIds)] }),
   },
   setFlags: {
     label: 'Change visibility',
@@ -161,7 +221,7 @@ const COMMANDS: Specs = {
   updatePage: {
     label: 'Edit page',
     run(tx, cmd) {
-      updatePage(tx, cmd.pageId, { name: cmd.name, icon: cmd.icon, canvasColor: cmd.canvasColor });
+      updatePage(tx, cmd.pageId, { name: cmd.name, icon: cmd.icon, canvasColor: cmd.canvasColor, guides: cmd.guides });
       return {};
     },
   },

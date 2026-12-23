@@ -1,4 +1,21 @@
-import { displayName, groupLayers, OpError, setLayerFlags, setPlayback, ungroupLayers, type StyleInput } from '@openpaper/core';
+import {
+  applyStyles,
+  displayName,
+  groupLayers,
+  maskLayers,
+  OpError,
+  readSvgPaint,
+  renameLayer,
+  scaleLayer,
+  setLayerFlags,
+  setLayoutGuides,
+  setPlayback,
+  setSvgPaint,
+  ungroupLayers,
+  type LayoutGuide,
+  type StyleInput,
+  type SvgPaint,
+} from '@openpaper/core';
 import { z } from 'zod';
 import { record } from './context.ts';
 import { styleValue } from './params.ts';
@@ -13,11 +30,13 @@ export const groupNodes = defineTool({
   description: `OpenPaper extension. Wrap layers that share a parent in a new frame, placed where the first of them was. Ids stay valid.
 - In a flex layout the frame lays them out the way their parent did (same direction and gap).
 - On the canvas or in a freeform frame, the frame is sized to fit them and they keep their positions.
-Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4F4F5"}. Returns the new frame's id.`,
+Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4F4F5"}. Returns the new frame's id.
+- mask: true uses the lowest of the layers (the first in the layer order) as a mask: the frame takes its place, size and shape, and clips the others to it.`,
   input: z.object({
     nodeIds: z.array(z.string()).min(1).describe('Layers to group. They must have the same parent.'),
     name: z.string().optional().describe('Layer name for the new frame (default "Group").'),
     styles: z.record(z.string(), styleValue).optional().describe('camelCase CSS for the new frame.'),
+    mask: z.boolean().optional().describe('Clip the layers to the shape of the lowest one. Needs two or more layers.'),
   }),
   summarize: (a) => `Grouped ${count(a.nodeIds)} layer(s)`,
   async run(call) {
@@ -28,9 +47,14 @@ Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4
       if (!node) throw new ToolError(`Node not found: ${id}`);
       if (node.component === 'PageRoot') throw new ToolError('A page root node cannot be grouped');
     }
-    const groupId = call.live.transact(call.actor, 'group_nodes', (tx) =>
-      groupLayers(tx, ids, { label: call.args.name, styles: call.args.styles as StyleInput | undefined })
-    );
+    const styles = call.args.styles as StyleInput | undefined;
+    const groupId = call.live.transact(call.actor, 'group_nodes', (tx) => {
+      if (!call.args.mask) return groupLayers(tx, ids, { label: call.args.name, styles });
+      const id = maskLayers(tx, ids);
+      if (call.args.name) renameLayer(tx, id, call.args.name);
+      if (styles) applyStyles(tx, id, styles);
+      return id;
+    });
     record(call, [groupId], 'write');
     const group = call.live.doc.nodes[groupId]!;
     return { data: { groupId, name: displayName(group), parentId: group.parentId, childIds: group.children } };
@@ -64,7 +88,28 @@ export const ungroupNodes = defineTool({
   },
 });
 
-type PropertyUpdate = { nodeIds: string[]; isVisible?: boolean; isLocked?: boolean; loop?: boolean; speed?: number };
+interface PropertyUpdate {
+  nodeIds: string[];
+  isVisible?: boolean;
+  isLocked?: boolean;
+  loop?: boolean;
+  speed?: number;
+  layoutGuides?: LayoutGuide[] | null;
+  vectorFill?: string | null;
+  vectorStroke?: string | null;
+  vectorStrokeWidth?: number;
+  scale?: number;
+}
+
+const layoutGuide = z.discriminatedUnion('type', [
+  z.object({
+    type: z.enum(['columns', 'rows']),
+    count: z.number().int().min(1).max(100),
+    gutter: z.number().min(0).max(1000).default(20).describe('Space between them, in px.'),
+    margin: z.number().min(0).max(5000).default(0).describe('Space at both ends, in px.'),
+  }),
+  z.object({ type: z.literal('grid'), size: z.number().min(1).max(1000).describe('Side of a square, in px.') }),
+]);
 
 export const setNodeProperties = defineTool({
   name: 'set_node_properties',
@@ -73,7 +118,10 @@ export const setNodeProperties = defineTool({
   description: `OpenPaper extension. Change layer settings that aren't CSS, on several layers at once:
 - isVisible: false hides a layer, like the eye in the layer list (it stays in the file, marked hidden); true shows it again.
 - isLocked: true locks a layer so the user can't select or drag it on the canvas by accident; false unlocks it. Tools still edit locked layers.
-- loop and speed: playback of Video and Lottie layers. loop: false plays once; speed 1 is normal (0.1–16).`,
+- loop and speed: playback of Video and Lottie layers. loop: false plays once; speed 1 is normal (0.1–16).
+- layoutGuides: columns, rows and grids drawn over a frame for the user to line layers up with, e.g. [{"type": "columns", "count": 12, "gutter": 20, "margin": 40}]. They don't lay anything out and never show in exports. Replaces the frame's guides; null removes them.
+- vectorFill, vectorStroke and vectorStrokeWidth: the colors and line width of an SVG layer's drawing. null takes the fill or the stroke off.
+- scale: resize a layer with everything in it (text, borders, radii, gaps, positions) by a factor, e.g. 1.5. To change only the box, set width and height with update_styles instead.`,
   input: z.object({
     updates: z
       .array(
@@ -83,6 +131,11 @@ export const setNodeProperties = defineTool({
           isLocked: z.boolean().optional().describe('Lock (true) or unlock (false) the layers.'),
           loop: z.boolean().optional().describe('Video and Lottie layers: play in a loop (true) or once (false).'),
           speed: z.number().min(0.1).max(16).optional().describe('Video and Lottie layers: playback speed, 1 = normal.'),
+          layoutGuides: z.array(layoutGuide).max(8).nullable().optional().describe('Frames: their layout guides, or null for none.'),
+          vectorFill: z.string().nullable().optional().describe('SVG layers: color of the filled shapes, or null for no fill.'),
+          vectorStroke: z.string().nullable().optional().describe('SVG layers: color of the lines, or null for no stroke.'),
+          vectorStrokeWidth: z.number().min(0).max(1000).optional().describe("SVG layers: line width, in the drawing's own units."),
+          scale: z.number().min(0.01).max(100).optional().describe('Scale the layers and everything in them by this factor.'),
         })
       )
       .min(1)
@@ -91,21 +144,27 @@ export const setNodeProperties = defineTool({
   summarize: (a) => `Changed settings of ${Array.isArray(a.updates) ? a.updates.reduce((s: number, u: { nodeIds?: unknown }) => s + count(u?.nodeIds), 0) : 0} layer(s)`,
   async run(call) {
     const d = call.live.doc;
-    const updates: Array<{ nodeId: string; isVisible: boolean; isLocked: boolean; loop?: boolean; speed?: number }> = [];
+    const updates: Array<{ nodeId: string; isVisible: boolean; isLocked: boolean; loop?: boolean; speed?: number; layoutGuides?: LayoutGuide[]; vector?: SvgPaint }> = [];
     const errors: Array<{ nodeId: string; error: string }> = [];
     const changed: string[] = [];
     call.live.transact(call.actor, 'set_node_properties', (tx) => {
       for (const u of call.args.updates as PropertyUpdate[]) {
         const flags = u.isVisible !== undefined || u.isLocked !== undefined;
         const playback = u.loop !== undefined || u.speed !== undefined;
+        const paint = {
+          ...(u.vectorFill !== undefined ? { fill: u.vectorFill } : {}),
+          ...(u.vectorStroke !== undefined ? { stroke: u.vectorStroke } : {}),
+          ...(u.vectorStrokeWidth !== undefined ? { strokeWidth: u.vectorStrokeWidth } : {}),
+        };
+        const painted = Object.keys(paint).length > 0;
         for (const nodeId of u.nodeIds) {
           const node = d.nodes[nodeId];
           if (!node) {
             errors.push({ nodeId, error: `Node not found: ${nodeId}` });
             continue;
           }
-          if (!flags && !playback) {
-            errors.push({ nodeId, error: 'Nothing to change: pass isVisible, isLocked, loop or speed' });
+          if (!flags && !playback && !painted && u.layoutGuides === undefined && u.scale === undefined) {
+            errors.push({ nodeId, error: 'Nothing to change: pass isVisible, isLocked, loop, speed, layoutGuides, vectorFill, vectorStroke, vectorStrokeWidth or scale' });
             continue;
           }
           if (node.component === 'PageRoot') {
@@ -119,6 +178,9 @@ export const setNodeProperties = defineTool({
           try {
             if (flags) setLayerFlags(tx, nodeId, { isVisible: u.isVisible, isLocked: u.isLocked });
             if (playback) setPlayback(tx, nodeId, { loop: u.loop, speed: u.speed });
+            if (u.layoutGuides !== undefined) setLayoutGuides(tx, nodeId, u.layoutGuides);
+            if (painted) setSvgPaint(tx, nodeId, paint);
+            if (u.scale !== undefined) scaleLayer(tx, nodeId, u.scale);
           } catch (error) {
             if (!(error instanceof OpError)) throw error;
             errors.push({ nodeId, error: error.message });
@@ -137,6 +199,8 @@ export const setNodeProperties = defineTool({
         isVisible: n.isVisible,
         isLocked: !!n.isLocked,
         ...(media ? { loop: n.attrs?.loop !== 'false', speed: Number(n.attrs?.speed ?? 1) || 1 } : {}),
+        ...(n.layoutGuides ? { layoutGuides: n.layoutGuides } : {}),
+        ...(n.component === 'SVG' && n.svg ? { vector: readSvgPaint(n.svg) } : {}),
       });
     }
     record(call, [...new Set(changed)], 'edit');
