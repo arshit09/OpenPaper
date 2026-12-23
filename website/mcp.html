@@ -270,7 +270,7 @@
               <h3>Pages<small>3 tools</small></h3>
               <dl>
                 <div><dt>create_page</dt><dd>Add a page after the one being viewed, without changing the view.</dd></div>
-                <div><dt>update_pages</dt><dd>Rename pages and change their icons, several at once.</dd></div>
+                <div><dt>update_pages</dt><dd>Rename pages and change their icons and ruler guides, several at once.</dd></div>
                 <div><dt>arrange_pages</dt><dd>Reorder pages and add or remove dividers.</dd></div>
               </dl>
             </div>
@@ -335,11 +335,19 @@
                 <div class="ref-ext"><dt>update_shader</dt><dd>Tune shader layers created with <code>&lt;x-shader&gt;</code> in <code>write_html</code>.</dd></div>
                 <div class="ref-ext"><dt>get_keyframes</dt><dd>Read the file’s CSS animations.</dd></div>
                 <div class="ref-ext"><dt>set_keyframes</dt><dd>Add, change, rename or remove animations.</dd></div>
-                <div class="ref-ext"><dt>group_nodes</dt><dd>Wrap layers in a new frame.</dd></div>
+                <div class="ref-ext"><dt>group_nodes</dt><dd>Wrap layers in a new frame, or mask them with the lowest one.</dd></div>
                 <div class="ref-ext"><dt>ungroup_nodes</dt><dd>Remove frames and keep what’s inside them.</dd></div>
-                <div class="ref-ext"><dt>set_node_properties</dt><dd>Hide, show, lock and unlock layers; set video and Lottie playback.</dd></div>
+                <div class="ref-ext"><dt>set_node_properties</dt><dd>Hide, lock and scale layers; set layout guides, vector colors and playback.</dd></div>
                 <div class="ref-ext"><dt>duplicate_page</dt><dd>Copy a page with everything on it.</dd></div>
                 <div class="ref-ext"><dt>delete_pages</dt><dd>Delete pages or dividers, undoably.</dd></div>
+              </dl>
+            </div>
+            <div class="ref-group">
+              <h3>OpenPaper: design systems<small>3 tools</small></h3>
+              <dl>
+                <div class="ref-ext"><dt>get_design_system</dt><dd>The guidelines and tokens a file or folder follows.</dd></div>
+                <div class="ref-ext"><dt>set_design_system</dt><dd>Write one for a file, or for a folder and every file inside it.</dd></div>
+                <div class="ref-ext"><dt>apply_design_tokens</dt><dd>Bring a file’s tokens in line with its design system, undoably.</dd></div>
               </dl>
             </div>
             <div class="ref-group">
@@ -394,7 +402,7 @@
                 <li><span class="icon-chip"><svg class="i"><use href="#i-hard-drive" /></svg></span><span><b>Local only</b>No accounts, teams, quotas or cloud sync.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-image" /></svg></span><span><b>Your image keys</b>Generate images with your own OpenAI or Gemini key.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-blend" /></svg></span><span><b>Shader layers</b>Agents can create and edit them.</span></li>
-                <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>The whole app</b>24 more tools: Git versions, live sites, grouping, comments and undo.</span></li>
+                <li><span class="icon-chip"><svg class="i"><use href="#i-check" /></svg></span><span><b>The whole app</b>27 more tools: design systems, Git versions, live sites, grouping, comments and undo.</span></li>
                 <li><span class="icon-chip"><svg class="i"><use href="#i-minus" /></svg></span><span><b>No video export yet</b></span></li>
               </ul>
             </div>
@@ -411,7 +419,7 @@
         <div class="cta-strip reveal">
           <div>
             <h2>Point your agent here.</h2>
-            <p>One install, 65 tools, zero accounts.</p>
+            <p>One install, 68 tools, zero accounts.</p>
           </div>
           <div class="cta-row">
             <a class="btn btn-solid" href="download.html"><svg class="i"><use href="#i-download" /></svg>Download</a>
