@@ -3,10 +3,11 @@ import { displayName, FREEFORM_DISPLAY, parentKindOf, pxValue, type NodeRecord, 
 import { camera, getState, isReadOnly, setCamera, setState, showPage } from '../state/store.ts';
 import { client, command, refuseReadOnly } from '../sync/session.ts';
 import { askText } from '../ui/AskDialog.tsx';
-import { chainOf, elementFor, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
+import { chainOf, elementFor, layoutBox, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { fitRect } from './canvas/interactions.ts';
 import { fitCamera, inferFlex, opacityFromDigits, readingOrder } from './canvas/canvas-math.ts';
 import { insertImageFiles, PLACEABLE_FILES } from './clipboard.ts';
+import { copyStep, rememberCopies } from './copies.ts';
 
 // ---- helpers -------------------------------------------------------------------
 
@@ -19,17 +20,17 @@ export function selectedNodes(): NodeRecord[] {
   return s.doc ? s.selection.map((id) => s.doc!.nodes[id]).filter((n): n is NodeRecord => !!n) : [];
 }
 
-function parentOf(n: NodeRecord): NodeRecord | undefined {
+export function parentOf(n: NodeRecord): NodeRecord | undefined {
   return n.parentId ? doc()?.nodes[n.parentId] : undefined;
 }
 
 /** Placed by left/top (canvas, freeform frames, absolute) rather than by layout. */
-function isPositioned(n: NodeRecord): boolean {
+export function isPositioned(n: NodeRecord): boolean {
   const kind = parentKindOf(parentOf(n));
   return kind === 'root' || kind === 'freeform' || n.styles.position === 'absolute' || n.styles.position === 'fixed';
 }
 
-function byParent(nodes: NodeRecord[]): Map<string, NodeRecord[]> {
+export function byParent(nodes: NodeRecord[]): Map<string, NodeRecord[]> {
   const map = new Map<string, NodeRecord[]>();
   for (const n of nodes) {
     if (!n.parentId) continue;
@@ -39,37 +40,29 @@ function byParent(nodes: NodeRecord[]): Map<string, NodeRecord[]> {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const px = (n: number) => `${round2(n)}px`;
+export const px = (n: number) => `${round2(n)}px`;
 
-function updateStyles(updates: Array<{ nodeIds: string[]; styles: StyleInput }>) {
+export function updateStyles(updates: Array<{ nodeIds: string[]; styles: StyleInput }>) {
   if (updates.length) void command({ type: 'updateStyles', updates });
 }
 
 /** Style patch that moves a positioned layer by (dx, dy), keeping right/bottom anchoring. */
-function shiftStyles(n: NodeRecord, dx: number, dy: number): StyleInput {
-  const el = elementFor(n.id) as HTMLElement | null;
+export function shiftStyles(n: NodeRecord, dx: number, dy: number): StyleInput {
+  const box = layoutBox(n.id);
   const styles: StyleInput = {};
   if (dx) {
     const left = pxValue(n.styles.left);
     const rightPx = pxValue(n.styles.right);
     if (left === null && rightPx !== null) styles.right = px(rightPx - dx);
-    else styles.left = px((left ?? el?.offsetLeft ?? 0) + dx);
+    else styles.left = px((left ?? box?.x ?? 0) + dx);
   }
   if (dy) {
     const top = pxValue(n.styles.top);
     const bottomPx = pxValue(n.styles.bottom);
     if (top === null && bottomPx !== null) styles.bottom = px(bottomPx - dy);
-    else styles.top = px((top ?? el?.offsetTop ?? 0) + dy);
+    else styles.top = px((top ?? box?.y ?? 0) + dy);
   }
   return styles;
-}
-
-/** A frame's content area (padding box) in world coordinates. */
-function paddingBox(id: string): Rect | null {
-  const el = elementFor(id) as HTMLElement | null;
-  const r = worldRectOf(id);
-  if (!el || !r) return null;
-  return { x: r.x + el.clientLeft, y: r.y + el.clientTop, width: el.clientWidth || r.width, height: el.clientHeight || r.height };
 }
 
 let toastSeq = 0;
@@ -108,19 +101,26 @@ function zoomedToFit(box: Rect, padding: number): boolean {
   return Math.abs(cam.zoom - target.zoom) / target.zoom < 0.01 && Math.abs(cam.x - target.x) < 4 && Math.abs(cam.y - target.y) < 4;
 }
 
-/** N / Shift+N: zoom to the next or previous artboard in reading order. */
-export function goToArtboard(direction: 1 | -1) {
+/** The page's visible top-level layers in reading order. */
+export function artboards(): Array<{ id: string; box: Rect }> {
   const s = getState();
   const d = s.doc;
-  if (!d || !s.pageId) return;
-  const root = d.nodes[d.pages[s.pageId]!.rootId]!;
-  const boards = readingOrder(
-    root.children
+  if (!d || !s.pageId) return [];
+  return readingOrder(
+    d.nodes[d.pages[s.pageId]!.rootId]!.children
       .filter((id) => d.nodes[id]?.isVisible !== false)
       .map((id) => ({ id, box: worldRectOf(id)! }))
       .filter((b) => b.box && b.box.width > 0 && b.box.height > 0)
   );
-  if (!boards.length) return;
+}
+
+/** N / Shift+N: zoom to the next or previous artboard in reading order. Home / End go there at the zoom of now. */
+export function goToArtboard(direction: 1 | -1, keepZoom = false) {
+  const s = getState();
+  const d = s.doc;
+  const boards = artboards();
+  if (!d || !boards.length) return;
+  if (keepZoom) return stepArtboard(boards, direction);
   const n = boards.length;
   const first = s.selection[0];
   const current = first ? boards.findIndex((b) => b.id === chainOf(d, first).at(-1)?.id) : -1;
@@ -139,6 +139,24 @@ export function goToArtboard(direction: 1 | -1) {
   const board = boards[index]!;
   if (s.selection.length) setState({ selection: [board.id] });
   fitRect(board.box, 50);
+}
+
+/** The artboard after (or before) the one nearest the middle of the screen, brought there at the same zoom. */
+function stepArtboard(boards: Array<{ id: string; box: Rect }>, direction: 1 | -1) {
+  const cam = camera();
+  const vr = viewportRect();
+  const eye = { x: (vr.width / 2 - cam.x) / cam.zoom, y: (vr.height / 2 - cam.y) / cam.zoom };
+  const away = (b: Rect) => Math.hypot(Math.max(b.x - eye.x, 0, eye.x - b.x - b.width), Math.max(b.y - eye.y, 0, eye.y - b.y - b.height));
+  const nearest = boards.reduce((best, b, i) => (away(b.box) < away(boards[best]!.box) ? i : best), 0);
+  const board = boards[(nearest + direction + boards.length) % boards.length]!;
+  const tall = board.box.height * cam.zoom > vr.height - 80;
+  setCamera({
+    ...cam,
+    x: vr.width / 2 - (board.box.x + board.box.width / 2) * cam.zoom,
+    // One taller than the screen is shown from its top.
+    y: tall ? 40 - board.box.y * cam.zoom : vr.height / 2 - (board.box.y + board.box.height / 2) * cam.zoom,
+  });
+  if (getState().selection.length) setState({ selection: [board.id] });
 }
 
 /** PageDown / PageUp. */
@@ -529,14 +547,18 @@ export function removeFlex() {
   updateStyles(updates);
 }
 
+export type Sides = 'width' | 'height' | 'both';
+
 /** Ctrl+Alt+Shift+R: hug the content. Freeform frames shrink to their children. */
-export function resizeToFit() {
+export function resizeToFit(sides: Sides = 'both') {
   const d = doc();
   if (!d) return;
+  const wide = sides !== 'height';
+  const tall = sides !== 'width';
   const updates: Array<{ nodeIds: string[]; styles: StyleInput }> = [];
   for (const n of selectedNodes().filter((x) => !x.isLocked)) {
     if (n.component === 'Text' || isFlex(n)) {
-      updates.push({ nodeIds: [n.id], styles: { width: 'fit-content', height: 'fit-content', flexGrow: null } });
+      updates.push({ nodeIds: [n.id], styles: { ...(wide ? { width: 'fit-content' } : {}), ...(tall ? { height: 'fit-content' } : {}), flexGrow: null } });
       continue;
     }
     if (n.component !== 'Frame' || !n.children.length) continue;
@@ -544,11 +566,14 @@ export function resizeToFit() {
     const kids = unionRects(n.children.map((id) => worldRectOf(id)).filter((r): r is Rect => !!r));
     const el = elementFor(n.id) as HTMLElement | null;
     if (!box || !kids || !el) continue;
-    const dx = kids.x - box.x;
-    const dy = kids.y - box.y;
+    const dx = wide ? kids.x - box.x : 0;
+    const dy = tall ? kids.y - box.y : 0;
     const borderX = el.offsetWidth - el.clientWidth;
     const borderY = el.offsetHeight - el.clientHeight;
-    updates.push({ nodeIds: [n.id], styles: { ...(isPositioned(n) ? shiftStyles(n, dx, dy) : {}), width: px(kids.width + borderX), height: px(kids.height + borderY) } });
+    updates.push({
+      nodeIds: [n.id],
+      styles: { ...(isPositioned(n) ? shiftStyles(n, dx, dy) : {}), ...(wide ? { width: px(kids.width + borderX) } : {}), ...(tall ? { height: px(kids.height + borderY) } : {}) },
+    });
     for (const id of n.children) {
       const child = d.nodes[id];
       if (child && (dx || dy)) updates.push({ nodeIds: [id], styles: shiftStyles(child, -dx, -dy) });
@@ -558,23 +583,35 @@ export function resizeToFit() {
 }
 
 /** Ctrl+Alt+Shift+F: fill the parent (flex children grow along the main axis). */
-export function resizeToFill() {
+export function resizeToFill(sides: Sides = 'both') {
+  const wide = sides !== 'height';
+  const tall = sides !== 'width';
   const updates: Array<{ nodeIds: string[]; styles: StyleInput }> = [];
   for (const n of selectedNodes().filter((x) => !x.isLocked)) {
     const parent = parentOf(n);
     if (!parent || parent.component === 'PageRoot') continue;
     if (isPositioned(n)) {
-      updates.push({ nodeIds: [n.id], styles: { left: '0px', top: '0px', right: null, bottom: null, width: '100%', height: '100%' } });
+      updates.push({
+        nodeIds: [n.id],
+        styles: { ...(wide ? { left: '0px', right: null, width: '100%' } : {}), ...(tall ? { top: '0px', bottom: null, height: '100%' } : {}) },
+      });
       continue;
     }
     const el = elementFor(parent.id) as HTMLElement | null;
     const row = !!el && getComputedStyle(el).flexDirection.startsWith('row');
+    const grow = { flexGrow: '1', flexBasis: '0px' };
     updates.push({
       nodeIds: [n.id],
-      styles: row ? { flexGrow: '1', flexBasis: '0px', width: null, height: '100%' } : { flexGrow: '1', flexBasis: '0px', height: null, width: '100%' },
+      styles: { ...(wide ? (row ? { ...grow, width: null } : { width: '100%' }) : {}), ...(tall ? (row ? { height: '100%' } : { ...grow, height: null }) : {}) },
     });
   }
   updateStyles(updates);
+}
+
+/** Double-clicking an edge or a corner of the selection. */
+export function sizeTo(what: 'hug' | 'fill', sides: Sides) {
+  if (what === 'hug') resizeToFit(sides);
+  else resizeToFill(sides);
 }
 
 // ---- text ----------------------------------------------------------------------
@@ -796,10 +833,30 @@ export async function renameNode(node: NodeRecord, title: string) {
   if (name && name !== current) void command({ type: 'rename', nodeId: node.id, name }).catch(() => {});
 }
 
+/** Ctrl+D. Once a copy has been moved, the next one goes the same way again. */
 export function duplicateSelection() {
-  const s = getState();
-  if (!s.selection.length) return;
-  void command<{ ids: string[] }>({ type: 'duplicate', nodeIds: s.selection, offset: { x: 16, y: 16 } }).then((r) => r.ids?.length && setState({ selection: r.ids }));
+  const { selection } = getState();
+  if (!selection.length) return;
+  const step = copyStep(selection, (id) => worldRectOf(id));
+  void command<{ ids: string[] }>({ type: 'duplicate', nodeIds: selection, offset: { x: 16, y: 16 }, ...(step ? { place: stepped(step) } : {}) }).then((r) => {
+    if (!r.ids?.length) return;
+    rememberCopies(selection, r.ids);
+    setState({ selection: r.ids });
+  });
+}
+
+/** Places for copies of the selection, each `step` away from its source. */
+function stepped(step: { x: number; y: number }): Record<string, { styles: StyleInput }> {
+  return Object.fromEntries(
+    selectedNodes()
+      .filter(isPositioned)
+      .map((n) => {
+        const box = layoutBox(n.id);
+        const left = (pxValue(n.styles.left) ?? box?.x ?? 0) + step.x;
+        const top = (pxValue(n.styles.top) ?? box?.y ?? 0) + step.y;
+        return [n.id, { styles: { left: px(left), top: px(top), right: null, bottom: null } as StyleInput }];
+      })
+  );
 }
 
 export function deleteSelection() {

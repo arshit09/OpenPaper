@@ -5,7 +5,13 @@ import { isTyping, zoomStep, zoomTo, zoomToFit } from './canvas/Canvas.tsx';
 import { cancelGesture, endZoomMode, gestureKind, refreshGesture, resetModes, setModes, setSpaceHeld, startKeyPan } from './canvas/interactions.ts';
 import { isMacPlatform, matchBinding, type Modifier } from './hotkeys.ts';
 import * as act from './actions.ts';
+import * as arrange from './arrange-actions.ts';
+import { finishPen, penActive, penUndo } from './canvas/pen.ts';
 import { armPasteOnTop, pasteToReplace } from './clipboard.ts';
+import { presentArtboards } from './present-actions.ts';
+import { selectMatching } from './select-actions.ts';
+import { getView, setPrefs, setView, type ViewPrefs } from './view-prefs.ts';
+import { deleteGuide, toggleFocus } from './view-actions.ts';
 
 export const MAC = isMacPlatform();
 
@@ -23,6 +29,8 @@ export interface Shortcut {
   keys?: string[];
   /** Shown in the help instead of `keys` (when the full list is noisy). */
   show?: string[];
+  /** What each of `keys` does, for the ones that do different things (quick actions lists them apart). */
+  each?: string[];
   /** Mouse gestures, shown in the help only; the canvas handles them. */
   gestures?: string[];
   /** Spring-loaded: active while the key is held. */
@@ -43,16 +51,23 @@ export interface Shortcut {
 const hasSelection = (s: EditorState) => s.selection.length > 0;
 const tool = (t: Tool) => () => setState({ tool: t });
 const ARROWS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
-const arrow = (e: KeyboardEvent, step: number) => ({
-  dx: e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0,
-  dy: e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0,
+const arrow = (e: KeyboardEvent, by: number) => ({
+  dx: e.key === 'ArrowLeft' ? -by : e.key === 'ArrowRight' ? by : 0,
+  dy: e.key === 'ArrowUp' ? -by : e.key === 'ArrowDown' ? by : 0,
 });
 const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const toggle = (pref: keyof ViewPrefs, name: string) => () => {
+  const on = !getView()[pref];
+  setPrefs({ [pref]: on });
+  act.notify(pref, `${name} ${on ? 'on' : 'off'}`);
+};
+/** Size of one arrow key step (Shift takes the bigger one). */
+const step = (e: KeyboardEvent) => (e.shiftKey ? getView().bigNudge : getView().nudge);
 const up = (e: KeyboardEvent) => (e.code === 'Period' ? 1 : -1);
 
 /** Tool, edit and arrange shortcuts that only look, copy or move the view: they still work on an older version. */
-const READ_ONLY_SAFE = new Set(['tool-move', 'tool-hand', 'copy', 'copy-styles', 'copy-png', 'copy-tailwind', 'copy-react', 'copy-link', 'export', 'save']);
-const changesDesign = (sc: Shortcut) => (sc.group === 'Tools' || sc.group === 'Edit' || sc.group === 'Arrange' || sc.group === 'Text') && !READ_ONLY_SAFE.has(sc.id);
+const READ_ONLY_SAFE = new Set(['tool-move', 'tool-hand', 'copy', 'copy-styles', 'copy-png', 'copy-tailwind', 'copy-react', 'copy-link', 'export', 'save', 'copy-css', 'copy-svg']);
+export const changesDesign = (sc: Shortcut) => (sc.group === 'Tools' || sc.group === 'Edit' || sc.group === 'Arrange' || sc.group === 'Text') && !READ_ONLY_SAFE.has(sc.id);
 
 /** Codes of keys currently down (arrow panning reads them). */
 const pressed = new Set<string>();
@@ -61,9 +76,12 @@ export const SHORTCUTS: Shortcut[] = [
   // ---- Tools ----
   { id: 'tool-move', group: 'Tools', label: 'Move', keys: ['V'], run: tool('select') },
   { id: 'tool-hand', group: 'Tools', label: 'Hand', keys: ['H'], run: tool('hand') },
+  { id: 'tool-scale', group: 'Tools', label: 'Scale (layers and everything in them)', keys: ['K'], run: tool('scale') },
   { id: 'tool-frame', group: 'Tools', label: 'Frame', keys: ['F', 'A'], run: tool('frame') },
   { id: 'tool-rectangle', group: 'Tools', label: 'Rectangle', keys: ['R'], run: tool('rectangle') },
   { id: 'tool-ellipse', group: 'Tools', label: 'Ellipse', keys: ['O'], run: tool('ellipse') },
+  { id: 'tool-line', group: 'Tools', label: 'Line', keys: ['L'], run: tool('line') },
+  { id: 'tool-arrow', group: 'Tools', label: 'Arrow', keys: ['Shift+L'], run: tool('arrow') },
   {
     id: 'tool-text',
     group: 'Tools',
@@ -76,6 +94,9 @@ export const SHORTCUTS: Shortcut[] = [
     },
   },
   { id: 'tool-pencil', group: 'Tools', label: 'Pencil', keys: ['P'], run: tool('pencil') },
+  { id: 'tool-pen', group: 'Tools', label: 'Pen (click for corners, drag for curves)', keys: ['Shift+P'], run: tool('pen') },
+  { id: 'pen-finish', group: 'Tools', label: 'Finish the pen’s path', keys: ['Enter'], when: penActive, run: () => void finishPen() },
+  { id: 'pen-undo', group: 'Tools', label: 'Take back the pen’s last point', keys: ['Backspace', 'Delete', 'Mod+Z'], show: ['Backspace'], repeat: true, when: penActive, run: penUndo },
   { id: 'tool-comment', group: 'Tools', label: 'Comment', keys: ['C', 'Y'], run: tool('comment') },
   { id: 'shaders', group: 'Tools', label: 'Shaders', keys: ['S'], run: (_e, s) => setState({ showShaders: !s.showShaders }) },
   { id: 'eyedropper', group: 'Tools', label: 'Pick color (fills the selection, or copies it)', keys: ['I'], run: () => void act.eyedropper() },
@@ -113,14 +134,19 @@ export const SHORTCUTS: Shortcut[] = [
     tolerate: ['Ctrl'],
     run: (e, s) => {
       if (gestureKind()) cancelGesture();
+      else if (penActive()) void finishPen();
       else if (s.showShaders) setState({ showShaders: false });
       else if (s.tool !== 'select') setState({ tool: 'select' });
+      else if (!s.selection.length && getView().focus) toggleFocus();
       else if (e.ctrlKey) setState({ selection: [] });
       else act.selectParent();
     },
   },
 
   // ---- View ----
+  { id: 'quick-actions', group: 'View', label: 'Quick actions: find and run any command', keys: ['Mod+P', 'Mod+Shift+P'], show: ['Mod+P'], run: () => setView({ palette: true }) },
+  { id: 'find', group: 'View', label: 'Find layers and text', keys: ['Mod+F'], run: () => setView({ find: 'find' }) },
+  { id: 'present', group: 'View', label: 'Present artboards full screen', keys: ['Mod+Alt+Enter', 'Mod+Enter'], run: presentArtboards },
   { id: 'zoom-in', group: 'View', label: 'Zoom in', keys: ['=', '+', 'Mod+=', 'Mod++'], show: ['+', 'Mod++'], repeat: true, run: () => zoomStep(1) },
   { id: 'zoom-out', group: 'View', label: 'Zoom out', keys: ['-', 'Mod+-', 'Mod+Shift+-'], show: ['-', 'Mod+-'], repeat: true, run: () => zoomStep(-1) },
   { id: 'zoom-100', group: 'View', label: 'Zoom to 100%', keys: ['Shift+0', 'Mod+0'], run: () => zoomTo(1) },
@@ -153,8 +179,17 @@ export const SHORTCUTS: Shortcut[] = [
         return { x: (l ? 1 : 0) - (r ? 1 : 0), y: (u ? 1 : 0) - (d ? 1 : 0), fast: pressed.has('ShiftLeft') || pressed.has('ShiftRight') };
       }),
   },
-  { id: 'artboard-next', group: 'View', label: 'Next / previous artboard', keys: ['N', 'Shift+N'], repeat: true, run: (e) => act.goToArtboard(e.shiftKey ? -1 : 1) },
-  { id: 'page-next', group: 'View', label: 'Next / previous page', keys: ['PageDown', 'PageUp'], repeat: true, run: (e) => act.goToPage(e.key === 'PageUp' ? -1 : 1) },
+  { id: 'artboard-next', group: 'View', label: 'Next / previous artboard', keys: ['N', 'Shift+N'], each: ['Next artboard', 'Previous artboard'], repeat: true, run: (e) => act.goToArtboard(e.shiftKey ? -1 : 1) },
+  {
+    id: 'artboard-step',
+    group: 'View',
+    label: 'Previous / next artboard at this zoom',
+    keys: ['Home', 'End'],
+    each: ['Previous artboard at this zoom', 'Next artboard at this zoom'],
+    repeat: true,
+    run: (e) => act.goToArtboard(e.key === 'Home' ? -1 : 1, true),
+  },
+  { id: 'page-next', group: 'View', label: 'Next / previous page', keys: ['PageDown', 'PageUp'], each: ['Next page', 'Previous page'], repeat: true, run: (e) => act.goToPage(e.key === 'PageUp' ? -1 : 1) },
   {
     id: 'measure',
     group: 'View',
@@ -185,10 +220,20 @@ export const SHORTCUTS: Shortcut[] = [
     keys: ['Shift+\\', 'Shift+.', 'Mod+Shift+\\'],
     run: (_e, s) => setState(s.uiHidden ? { uiHidden: false, panelsCollapsed: false } : { panelsCollapsed: !s.panelsCollapsed }),
   },
+  { id: 'rulers', group: 'View', label: 'Rulers and guides', keys: ['Shift+R'], run: toggle('rulers', 'Rulers') },
+  { id: 'guide-delete', group: 'View', label: 'Delete the selected guide', keys: ['Delete', 'Backspace'], show: ['Delete'], when: () => !!getView().guide, run: deleteGuide },
+  { id: 'layout-guides', group: 'View', label: 'Layout guides', keys: ['Shift+G'], run: toggle('layoutGuides', 'Layout guides') },
+  { id: 'pixel-grid', group: 'View', label: 'Pixel grid (from 800%)', keys: ["Shift+'"], run: toggle('pixelGrid', 'Pixel grid') },
+  { id: 'outlines', group: 'View', label: 'Outlines', keys: ['Shift+O', 'Mod+Shift+O'], run: toggle('outlines', 'Outlines') },
+  { id: 'focus', group: 'View', label: 'Focus on the selection (hide the rest)', keys: ['Alt+F'], run: toggleFocus },
   { id: 'animations', group: 'View', label: 'Pause / play animations', keys: ['Alt+P'], run: (_e, s) => setAnimationsPaused(!s.animationsPaused) },
   { id: 'animations-replay', group: 'View', label: 'Replay animations', keys: ['Alt+Shift+P'], run: replayAnimations },
   { id: 'panel-layers', group: 'View', label: 'Layers panel', keys: ['Alt+1'], run: () => setState({ uiHidden: false, panelsCollapsed: false, leftTab: 'layers' }) },
   { id: 'panel-tokens', group: 'View', label: 'Tokens panel', keys: ['Alt+2'], run: () => setState({ uiHidden: false, panelsCollapsed: false, leftTab: 'tokens' }) },
+  { id: 'panel-design', group: 'View', label: 'Design panel', keys: ['Alt+8'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'design' }) },
+  { id: 'panel-code', group: 'View', label: 'Code panel', keys: ['Alt+9'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'code' }) },
+  { id: 'panel-comments', group: 'View', label: 'Comments panel', keys: ['Alt+0'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'comments' }) },
+  { id: 'collapse-layers', group: 'View', label: 'Collapse the layer list', keys: ['Alt+L'], run: () => setView((v) => ({ collapseEpoch: v.collapseEpoch + 1 })) },
   {
     id: 'toggle-comments',
     group: 'View',
@@ -212,13 +257,16 @@ export const SHORTCUTS: Shortcut[] = [
   // ---- Selection ----
   { id: 'select-all', group: 'Selection', label: 'Select all', keys: ['Mod+A'], run: act.selectAll },
   { id: 'select-others', group: 'Selection', label: 'Select others', keys: ['Mod+Shift+A'], run: act.selectOthers },
-  { id: 'select-next', group: 'Selection', label: 'Select next / previous', keys: ['Tab', 'Shift+Tab'], repeat: true, run: (e) => act.selectSibling(e.shiftKey ? -1 : 1) },
+  { id: 'select-next', group: 'Selection', label: 'Select next / previous', keys: ['Tab', 'Shift+Tab'], each: ['Select next', 'Select previous'], repeat: true, run: (e) => act.selectSibling(e.shiftKey ? -1 : 1) },
   { id: 'select-children', group: 'Selection', label: 'Select children / edit text', keys: ['Enter'], repeat: true, run: act.selectChildren },
   { id: 'select-parent', group: 'Selection', label: 'Select parent', keys: ['Shift+Enter', '\\'], repeat: true, run: act.selectParent },
   { id: 'select-add', group: 'Selection', label: 'Add to / remove from selection', gestures: ['Shift+Click'] },
   { id: 'select-deep', group: 'Selection', label: 'Select inside frames', gestures: ['Mod+Click'] },
   { id: 'select-drill', group: 'Selection', label: 'Select one level deeper / edit text', gestures: ['Double-click'] },
   { id: 'select-area', group: 'Selection', label: 'Select an area', gestures: ['Drag on empty canvas'] },
+  { id: 'select-area-deep', group: 'Selection', label: 'Select an area inside frames', gestures: ['Mod+Drag'] },
+  { id: 'select-range', group: 'Selection', label: 'Select a range in the layer list / add one', gestures: ['Shift+Click', 'Mod+Click'] },
+  { id: 'select-matching', group: 'Selection', label: 'Select matching layers in other artboards', keys: ['Mod+Alt+A'], when: hasSelection, run: selectMatching },
 
   // ---- Edit ----
   { id: 'undo', group: 'Edit', label: 'Undo', keys: ['Mod+Z'], repeat: true, run: () => void undo() },
@@ -240,10 +288,18 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'paste-replace', group: 'Edit', label: 'Paste to replace the selection', keys: ['Mod+Shift+R'], when: hasSelection, run: () => void pasteToReplace() },
   { id: 'copy-styles', group: 'Edit', label: 'Copy styles', keys: ['Mod+Alt+C'], when: hasSelection, run: act.copyStyles },
   { id: 'paste-styles', group: 'Edit', label: 'Paste styles', keys: ['Mod+Alt+V'], when: hasSelection, run: act.pasteStyles },
-  { id: 'duplicate', group: 'Edit', label: 'Duplicate', keys: ['Mod+D'], repeat: true, run: act.duplicateSelection },
+  { id: 'duplicate', group: 'Edit', label: 'Duplicate (again after moving the copy: same step)', keys: ['Mod+D'], repeat: true, run: act.duplicateSelection },
   { id: 'duplicate-drag', group: 'Edit', label: 'Duplicate by dragging', gestures: ['Alt+Drag'] },
   { id: 'delete', group: 'Edit', label: 'Delete', keys: ['Delete', 'Backspace'], run: act.deleteSelection },
-  { id: 'rename', group: 'Edit', label: 'Rename', keys: ['Mod+R', 'F2'], when: hasSelection, run: act.rename },
+  {
+    id: 'rename',
+    group: 'Edit',
+    label: 'Rename (several layers: all at once)',
+    keys: ['Mod+R', 'F2'],
+    when: hasSelection,
+    run: (_e, s) => (s.selection.length > 1 ? setView({ dialog: 'rename' }) : act.rename()),
+  },
+  { id: 'replace', group: 'Edit', label: 'Find and replace text', keys: [MAC ? 'Mod+Alt+F' : 'Mod+H'], run: () => setView({ find: 'replace' }) },
   { id: 'opacity', group: 'Edit', label: 'Opacity (1 = 10%, 0 = 100%, two digits quickly)', keys: DIGITS, show: ['0…9'], repeat: true, when: hasSelection, run: (e) => act.opacityKey(Number(e.code.slice(-1))) },
   { id: 'hide', group: 'Edit', label: 'Show / hide', keys: ['Mod+Shift+H'], run: act.toggleVisibility },
   { id: 'lock', group: 'Edit', label: 'Lock / unlock', keys: ['Mod+Shift+L'], run: act.toggleLock },
@@ -265,37 +321,53 @@ export const SHORTCUTS: Shortcut[] = [
   },
 
   // ---- Arrange ----
+  { id: 'move-into', group: 'Arrange', label: 'Move into another frame / keep it in its own', gestures: ['Drag', 'Space while dragging'] },
+  { id: 'no-snap', group: 'Arrange', label: 'Move or resize without snapping', gestures: ['Ctrl+Drag'] },
   {
     id: 'nudge',
     group: 'Arrange',
-    label: 'Nudge (Shift = 10px); flex children change places',
+    label: 'Nudge (Shift: a bigger step); flex children change places',
     keys: ARROWS,
     show: ['Arrows', 'Shift+Arrows'],
     tolerate: ['Shift', 'Alt'],
     repeat: true,
     when: hasSelection,
     run: (e) => {
-      const { dx, dy } = arrow(e, e.shiftKey ? 10 : 1);
+      const { dx, dy } = arrow(e, step(e));
       act.nudge(dx, dy);
     },
   },
   {
     id: 'resize-keys',
     group: 'Arrange',
-    label: 'Resize (Shift = 10px)',
+    label: 'Resize (Shift: a bigger step)',
     keys: ARROWS.map((k) => `Mod+${k}`),
     show: ['Mod+Arrows'],
     tolerate: ['Shift'],
     repeat: true,
     when: hasSelection,
     run: (e) => {
-      const { dx, dy } = arrow(e, e.shiftKey ? 10 : 1);
+      const { dx, dy } = arrow(e, step(e));
       act.resizeBy(dx, dy);
     },
   },
   { id: 'move-axis', group: 'Arrange', label: 'Move along one axis', gestures: ['Shift+Drag'] },
   { id: 'resize-center', group: 'Arrange', label: 'Resize from the center / keep proportions', gestures: ['Alt+Drag handle', 'Shift+Drag handle'] },
-  { id: 'draw-center', group: 'Arrange', label: 'Draw from the center / as a square', gestures: ['Alt+Draw', 'Shift+Draw'] },
+  { id: 'size-edge', group: 'Arrange', label: 'Fit an edge to the content / to the parent', gestures: ['Double-click edge', 'Alt+Double-click edge'] },
+  { id: 'round-drag', group: 'Arrange', label: 'Round all corners / one corner', gestures: ['Drag corner dot', 'Alt+Drag corner dot'] },
+  { id: 'draw-center', group: 'Arrange', label: 'Draw from the center / as a square / move while drawing', gestures: ['Alt+Draw', 'Shift+Draw', 'Space+Draw'] },
+  { id: 'rotate-drag', group: 'Arrange', label: 'Rotate / in steps of 15°', gestures: ['Drag outside a corner', 'Shift+Drag'] },
+  {
+    id: 'rotate-keys',
+    group: 'Arrange',
+    label: 'Rotate by 1° (Shift: 15°)',
+    keys: ['Mod+Alt+ArrowLeft', 'Mod+Alt+ArrowRight'],
+    each: ['Rotate 1° left', 'Rotate 1° right'],
+    tolerate: ['Shift'],
+    repeat: true,
+    when: hasSelection,
+    run: (e) => arrange.rotateBy((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 15 : 1)),
+  },
   { id: 'forward', group: 'Arrange', label: 'Bring forward', keys: ['Mod+]', 'Mod+Alt+ArrowDown'], repeat: true, run: () => act.reorder(1) },
   { id: 'backward', group: 'Arrange', label: 'Send backward', keys: ['Mod+[', 'Mod+Alt+ArrowUp'], repeat: true, run: () => act.reorder(-1) },
   { id: 'front', group: 'Arrange', label: 'Bring to front', keys: MAC ? [']', 'Mod+Alt+]'] : [']', 'Mod+Shift+]', 'Mod+Alt+]'], run: () => act.reorder('front') },
@@ -313,12 +385,17 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'align-center-y', group: 'Arrange', label: 'Align vertical centers', keys: ['Alt+V', 'Alt+Shift+W'], when: hasSelection, run: () => act.align('centerY') },
   { id: 'distribute-x', group: 'Arrange', label: 'Distribute horizontally', keys: [MAC ? 'Ctrl+Alt+H' : 'Alt+Shift+H'], when: hasSelection, run: () => act.distribute('x') },
   { id: 'distribute-y', group: 'Arrange', label: 'Distribute vertically', keys: [MAC ? 'Ctrl+Alt+V' : 'Alt+Shift+V'], when: hasSelection, run: () => act.distribute('y') },
+  { id: 'tidy', group: 'Arrange', label: 'Tidy up: even gaps, or a grid', keys: [MAC ? 'Ctrl+Alt+T' : 'Mod+Alt+Shift+T'], when: hasSelection, run: arrange.tidyUp },
+  { id: 'repeat-grid', group: 'Arrange', label: 'Repeat in a grid', keys: ['Alt+G'], when: hasSelection, run: () => setView({ dialog: 'repeat' }) },
+  { id: 'mask', group: 'Arrange', label: 'Use the bottom layer as a mask', keys: [MAC ? 'Ctrl+Mod+M' : 'Mod+Alt+M'], when: hasSelection, run: () => void arrange.mask() },
   { id: 'flip-x', group: 'Arrange', label: 'Flip horizontal', keys: ['Shift+H'], when: hasSelection, run: () => act.flip('x') },
   { id: 'flip-y', group: 'Arrange', label: 'Flip vertical', keys: ['Shift+V'], when: hasSelection, run: () => act.flip('y') },
-  { id: 'resize-fit', group: 'Arrange', label: 'Resize to fit content', keys: ['Mod+Alt+Shift+R'], when: hasSelection, run: act.resizeToFit },
-  { id: 'resize-fill', group: 'Arrange', label: 'Resize to fill the parent', keys: ['Mod+Alt+Shift+F'], when: hasSelection, run: act.resizeToFill },
+  { id: 'resize-fit', group: 'Arrange', label: 'Resize to fit content', keys: ['Mod+Alt+Shift+R'], when: hasSelection, run: () => act.resizeToFit() },
+  { id: 'resize-fill', group: 'Arrange', label: 'Resize to fill the parent', keys: ['Mod+Alt+Shift+F'], when: hasSelection, run: () => act.resizeToFill() },
   { id: 'clip', group: 'Arrange', label: 'Clip content', keys: ['Alt+C'], when: hasSelection, run: act.toggleClip },
   { id: 'swap-fill', group: 'Arrange', label: 'Swap fill and border', keys: ['Shift+X'], when: hasSelection, run: act.swapFillAndStroke },
+  { id: 'remove-fill', group: 'Arrange', label: 'Remove fill', keys: ['Alt+/'], when: hasSelection, run: () => arrange.removePaint('fill') },
+  { id: 'remove-border', group: 'Arrange', label: 'Remove border', keys: ['Shift+/'], when: hasSelection, run: () => arrange.removePaint('border') },
 
   // ---- Text ----
   { id: 'bold', group: 'Text', label: 'Bold', keys: ['Mod+B'], when: hasSelection, run: act.toggleBold },
@@ -329,16 +406,21 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'text-center', group: 'Text', label: 'Align text center', keys: ['Mod+Alt+T'], when: hasSelection, run: () => act.alignText('center') },
   { id: 'text-right', group: 'Text', label: 'Align text right', keys: ['Mod+Alt+R'], when: hasSelection, run: () => act.alignText('right') },
   { id: 'text-justify', group: 'Text', label: 'Justify text', keys: ['Mod+Alt+J'], when: hasSelection, run: () => act.alignText('justify') },
-  { id: 'font-size', group: 'Text', label: 'Font size − / +', keys: ['Mod+Shift+,', 'Mod+Shift+.'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontSize', up(e)) },
-  { id: 'font-weight', group: 'Text', label: 'Font weight − / +', keys: ['Mod+Alt+,', 'Mod+Alt+.'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontWeight', up(e)) },
-  { id: 'line-height', group: 'Text', label: 'Line height − / +', keys: ['Alt+Shift+,', 'Alt+Shift+.'], repeat: true, when: hasSelection, run: (e) => act.textStep('lineHeight', up(e)) },
-  { id: 'letter-spacing', group: 'Text', label: 'Letter spacing − / +', keys: ['Alt+,', 'Alt+.'], repeat: true, when: hasSelection, run: (e) => act.textStep('letterSpacing', up(e)) },
+  { id: 'font-size', group: 'Text', label: 'Font size − / +', keys: ['Mod+Shift+,', 'Mod+Shift+.'], each: ['Smaller text', 'Bigger text'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontSize', up(e)) },
+  { id: 'font-weight', group: 'Text', label: 'Font weight − / +', keys: ['Mod+Alt+,', 'Mod+Alt+.'], each: ['Lighter font weight', 'Bolder font weight'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontWeight', up(e)) },
+  { id: 'line-height', group: 'Text', label: 'Line height − / +', keys: ['Alt+Shift+,', 'Alt+Shift+.'], each: ['Less line height', 'More line height'], repeat: true, when: hasSelection, run: (e) => act.textStep('lineHeight', up(e)) },
+  { id: 'letter-spacing', group: 'Text', label: 'Letter spacing − / +', keys: ['Alt+,', 'Alt+.'], each: ['Less letter spacing', 'More letter spacing'], repeat: true, when: hasSelection, run: (e) => act.textStep('letterSpacing', up(e)) },
 ];
 
 /** A modal dialog is up (ours, or any other `.op-dialog-backdrop` / aria-modal dialog). */
 function dialogOpen(s: EditorState): boolean {
+  const v = getView();
+  if (v.palette || v.dialog || v.menu || v.present) return true;
   return s.showExport || s.showSettings || !!s.figmaPrompt || s.showShortcuts || !!document.querySelector('.op-dialog-backdrop, [aria-modal="true"]');
 }
+
+/** Keys that change what a drag in progress does. */
+const GESTURE_KEYS = new Set(['Shift', 'Alt', 'Control', 'Meta']);
 
 /** Spring-loaded shortcuts waiting for their key to come up (keyed by e.code). */
 const releases = new Map<string, () => void>();
@@ -354,8 +436,8 @@ export function useShortcuts() {
     const onKeyDown = (e: KeyboardEvent) => {
       pressed.add(e.code);
       if (e.isComposing) return;
-      // Shift / Alt reshape a drag in progress (axis lock, duplicate, resize from the center).
-      if (e.key === 'Shift' || e.key === 'Alt') refreshGesture({ shiftKey: e.shiftKey, altKey: e.altKey });
+      // Modifiers reshape a drag in progress (axis lock, duplicate, resize from the center, no snapping).
+      if (GESTURE_KEYS.has(e.key)) refreshGesture(e);
       if (isTyping(e)) return;
       const s = getState();
       if (!s.doc || s.editingTextId) return;
@@ -389,7 +471,7 @@ export function useShortcuts() {
     };
     const onKeyUp = (e: KeyboardEvent) => {
       pressed.delete(e.code);
-      if (e.key === 'Shift' || e.key === 'Alt') refreshGesture({ shiftKey: e.shiftKey, altKey: e.altKey });
+      if (GESTURE_KEYS.has(e.key)) refreshGesture(e);
       const release = releases.get(e.code);
       if (release) {
         releases.delete(e.code);

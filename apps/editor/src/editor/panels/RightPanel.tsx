@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, CheckCircle2, RotateCcw, Bot, MessageCircle, Plug, Undo2, GitBranch } from 'lucide-react';
 import { displayName } from '@openpaper/core';
 import { useEditor, setState, getState, showPage, toast } from '../../state/store.ts';
@@ -105,6 +105,14 @@ function CommentsPanel() {
   const empty = !threads.length && !composer;
   const userName = (id: string) => doc.users?.[id]?.displayName ?? (id === 'local-user' ? 'You' : id);
 
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!composer) return;
+    // After the click that placed it: focused any sooner, the click takes the focus back to the canvas.
+    const timer = setTimeout(() => box.current?.focus());
+    return () => clearTimeout(timer);
+  }, [composer]);
+
   const submit = async () => {
     if (!composer || !text.trim() || !pageId) return;
     const s = getState();
@@ -145,8 +153,8 @@ function CommentsPanel() {
             New comment{composer.nodeId && doc.nodes[composer.nodeId] ? ` on “${displayName(doc.nodes[composer.nodeId]!)}”` : ''}
           </div>
           <textarea
+            ref={box}
             className="op-input"
-            autoFocus
             rows={3}
             value={text}
             onChange={(e) => setText(e.target.value)}

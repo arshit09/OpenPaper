@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { nodesToHtml, readerOf, FREEFORM_DISPLAY } from '@openpaper/core';
 import { getState, setState, toast } from '../state/store.ts';
 import { command } from '../sync/session.ts';
+import { containerAt, containerOrigin, isFlow } from './canvas/drop.ts';
 import { clientToWorld, elementFor, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { isTyping } from './canvas/Canvas.tsx';
 
@@ -9,6 +10,9 @@ const MARKER = '<!--openpaper-->';
 /** Figma puts its layers on the clipboard as a base64 payload between (figma) markers. */
 const FIGMA_PAYLOAD = /\(figma\)[A-Za-z0-9+/=\s]+\(\/figma\)/;
 const LOOKS_LIKE_HTML = /^\s*<[a-z!][\s\S]*>\s*$/i;
+
+/** HTML with something to place in it (a browser wraps plain text in tags too). */
+const isMarkup = (html: string) => !!html && (html.includes(MARKER) || /<(div|section|svg|img|span|p|h[1-6]|button|a|x-shader)\b/i.test(html));
 
 type Placement = { parentId: string; index?: number; at?: { x: number; y: number } };
 
@@ -69,6 +73,50 @@ async function readClipboardMarkup(): Promise<string | null> {
     if (LOOKS_LIKE_HTML.test(text)) return text;
   }
   return null;
+}
+
+/** What is on the clipboard, for commands that run without the browser's paste event (menus). */
+async function readClipboard(): Promise<{ html: string; text: string; files: Blob[] } | null> {
+  const out = { html: '', text: '', files: [] as Blob[] };
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      for (const type of item.types) {
+        const blob = await item.getType(type);
+        if (type === 'text/html') out.html ||= await blob.text();
+        else if (type === 'text/plain') out.text ||= await blob.text();
+        else if (type.startsWith('image/')) out.files.push(blob);
+      }
+    }
+    return out;
+  } catch {
+    // Firefox and Safari may allow only text, and any browser may ask and be refused.
+    const text = await navigator.clipboard.readText().catch(() => null);
+    return text === null ? null : { ...out, text };
+  }
+}
+
+/** Paste from a menu. `point`: with the top-left corner there, in the frame under it. */
+export async function pasteFromMenu(point?: { x: number; y: number }) {
+  const data = await readClipboard();
+  if (!data) {
+    toast(`The browser didn’t allow reading the clipboard. Press ${/mac/i.test(navigator.platform) ? '⌘V' : 'Ctrl+V'} instead`);
+    return;
+  }
+  const container = point ? containerAt(point.x, point.y) : null;
+  let placement: Placement | null = null;
+  if (point && container) {
+    const origin = containerOrigin(container.node);
+    const world = clientToWorld(point.x, point.y);
+    placement = { parentId: container.id, ...(isFlow(container.node) ? {} : { at: { x: Math.round(world.x - origin.x), y: Math.round(world.y - origin.y) } }) };
+  }
+  if (FIGMA_PAYLOAD.test(data.html)) {
+    const target = placement?.parentId ?? pasteTarget();
+    if (target) await import('./figma/figmaPaste.ts').then((m) => m.pasteFigma(data.html, target));
+  } else if (isMarkup(data.html)) await pasteHtml(data.html, placement);
+  else if (LOOKS_LIKE_HTML.test(data.text)) await pasteHtml(data.text, placement);
+  else if (data.files.length) await insertImageFiles(data.files, point);
+  else if (data.text) await pasteText(data.text, placement);
+  else toast('Nothing to paste');
 }
 
 /** Ctrl+Shift+R: each selected layer is replaced by the copied layers, in its place. */
@@ -189,8 +237,8 @@ async function pasteHtml(html: string, placement: Placement | null = null) {
   if (result.ids?.length) setState({ selection: result.ids });
 }
 
-async function pasteText(text: string) {
-  const target = pasteTarget();
+async function pasteText(text: string, placement: Placement | null = null) {
+  const target = placement?.parentId ?? pasteTarget();
   const s = getState();
   if (!target || !s.doc) return;
   const parent = s.doc.nodes[target]!;
@@ -201,6 +249,7 @@ async function pasteText(text: string) {
     const pr = worldRectOf(parent.id);
     if (pr) world = { x: world.x - pr.x, y: world.y - pr.y };
   }
+  if (placement?.at) world = placement.at;
   const result = await command<{ ids: string[] }>({
     type: 'createNodes',
     parentId: target,
@@ -259,7 +308,7 @@ export function useClipboard() {
         if (target) void import('./figma/figmaPaste.ts').then((m) => m.pasteFigma(html, target));
         return;
       }
-      if (html && (html.includes(MARKER) || /<(div|section|svg|img|span|p|h[1-6]|button|a|x-shader)\b/i.test(html))) {
+      if (isMarkup(html)) {
         e.preventDefault();
         void pasteHtml(html, onTop);
         return;

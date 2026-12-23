@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIco
 import { displayName, isAncestorOf, readerOf, type NodeRecord } from '@openpaper/core';
 import { useEditor, setState, getState, showPage } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
+import { setView, useView } from '../view-prefs.ts';
 import { TokensPanel } from './TokensPanel.tsx';
 import { fullName } from './Inspector.tsx';
 
@@ -140,6 +141,28 @@ function PagesSection() {
 type DropPos = 'before' | 'after' | 'inside';
 let dragIds: string[] = [];
 
+/** Where a Shift+click range starts: the row picked last. */
+let rangeFrom: string | null = null;
+
+/** The rows from one to another as listed; a layer whose frame is in the range comes with it. */
+function rowsBetween(from: string, to: string, expanded: ReadonlySet<string>): string[] {
+  const s = getState();
+  const doc = s.doc;
+  const root = doc && s.pageId ? doc.pages[s.pageId]?.rootId : undefined;
+  if (!doc || !root) return [to];
+  const rows: string[] = [];
+  const walk = (id: string) => {
+    rows.push(id);
+    if (expanded.has(id)) doc.nodes[id]?.children.forEach(walk);
+  };
+  doc.nodes[root]?.children.forEach(walk);
+  const [a, b] = [rows.indexOf(from), rows.indexOf(to)];
+  if (a < 0 || b < 0) return [to];
+  const range = rows.slice(Math.min(a, b), Math.max(a, b) + 1);
+  const reader = readerOf(doc);
+  return range.filter((id) => !range.some((other) => other !== id && isAncestorOf(reader, other, id)));
+}
+
 /** The selection as a set, built once per selection rather than searched by every row on every update. */
 let selectedSet: { of: readonly string[]; set: Set<string> } = { of: [], set: new Set() };
 function isSelected(selection: readonly string[], id: string): boolean {
@@ -147,7 +170,7 @@ function isSelected(selection: readonly string[], id: string): boolean {
   return selectedSet.set.has(id);
 }
 
-const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: string; depth: number; expanded: Set<string>; toggle: (id: string) => void }) {
+const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: string; depth: number; expanded: Set<string>; toggle: (id: string, deep: boolean) => void }) {
   const node = useEditor((s) => s.doc?.nodes[id]);
   const selected = useEditor((s) => isSelected(s.selection, id));
   const hovered = useEditor((s) => s.hoverId === id);
@@ -205,9 +228,20 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
         onMouseLeave={() => getState().hoverId === id && setState({ hoverId: null })}
         onClick={(e) => {
           const s = getState();
-          if (e.shiftKey || e.metaKey || e.ctrlKey) {
-            setState({ selection: s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id] });
-          } else setState({ selection: [id] });
+          if (e.shiftKey && s.selection.length) {
+            const from = rangeFrom && s.selection.includes(rangeFrom) ? rangeFrom : s.selection[s.selection.length - 1]!;
+            setState({ selection: rowsBetween(from, id, expanded) });
+            rangeFrom = from;
+            return;
+          }
+          rangeFrom = id;
+          if (e.metaKey || e.ctrlKey) setState({ selection: s.selection.includes(id) ? s.selection.filter((x) => x !== id) : [...s.selection, id] });
+          else setState({ selection: [id] });
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (!getState().selection.includes(id)) setState({ selection: [id] });
+          setView({ menu: { x: e.clientX, y: e.clientY, world: null } });
         }}
         onDoubleClick={() => setRenaming(true)}
       >
@@ -217,9 +251,10 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
           tabIndex={hasKids ? undefined : -1}
           aria-expanded={hasKids ? isOpen : undefined}
           aria-label={isOpen ? 'Collapse' : 'Expand'}
+          title={`${isOpen ? 'Collapse' : 'Expand'} (Alt: everything in it)`}
           onClick={(e) => {
             e.stopPropagation();
-            toggle(id);
+            toggle(id, e.altKey);
           }}
         >
           {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
@@ -282,15 +317,31 @@ function LayersSection() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Stable, so rows (memoized) re-render only for their own changes.
   const toggle = useCallback(
-    (id: string) =>
+    (id: string, deep: boolean) =>
       setExpanded((prev) => {
         const next = new Set(prev);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
+        const open = !next.has(id);
+        const set = (layer: string) => {
+          if (open) next.add(layer);
+          else next.delete(layer);
+          if (deep) getState().doc?.nodes[layer]?.children.forEach(set);
+        };
+        set(id);
         return next;
       }),
     []
   );
+  // Alt+L: fold everything up except the way to what is selected.
+  const collapse = useView((v) => v.collapseEpoch);
+  useEffect(() => {
+    if (!collapse) return;
+    const s = getState();
+    const open = new Set<string>();
+    for (const id of s.selection) {
+      for (let n = s.doc?.nodes[id]; n?.parentId; n = s.doc?.nodes[n.parentId]) open.add(n.parentId);
+    }
+    setExpanded(open);
+  }, [collapse]);
 
   // Reveal the selection in the tree (watched, not rendered from: the tree needn't re-render for it).
   useEffect(() => {

@@ -1,83 +1,15 @@
-import { memo, useLayoutEffect, useReducer, useRef, useSyncExternalStore } from 'react';
-import { flushSync } from 'react-dom';
+import { memo, useSyncExternalStore } from 'react';
 import { displayName, type AgentPresence } from '@openpaper/core';
-import { camera, useEditor, getState, setState } from '../../state/store.ts';
-import { layoutAnimating, screenRectOf, subscribeLayout, worldToScreen, type Rect } from './geometry.ts';
-import { getGestureView, pressNode, startResize, subscribeGesture, type ResizeHandle } from './interactions.ts';
+import { useEditor, getState, picksLayers, setState } from '../../state/store.ts';
+import { setView, useView } from '../view-prefs.ts';
+import { worldToScreen, type Rect } from './geometry.ts';
+import { getGestureView, pressNode, subscribeGesture } from './interactions.ts';
+import { GestureOverlay } from './GestureOverlay.tsx';
+import { SelectionBox } from './SelectionBox.tsx';
+import { useScreenRects } from './screen-rects.ts';
 import { LiveCursors, LiveLayer } from './LiveLayer.tsx';
 import { SelectionPrompt } from './SelectionPrompt.tsx';
 import { renameNode } from '../actions.ts';
-
-const HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
-const HANDLE_CURSOR: Record<ResizeHandle, string> = {
-  n: 'ns-resize',
-  s: 'ns-resize',
-  e: 'ew-resize',
-  w: 'ew-resize',
-  ne: 'nesw-resize',
-  sw: 'nesw-resize',
-  nw: 'nwse-resize',
-  se: 'nwse-resize',
-};
-
-function sameRect(a: Rect | null | undefined, b: Rect | null | undefined): boolean {
-  if (!a || !b) return a === b;
-  return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
-}
-
-/** Unchanged frames before rect tracking sleeps until something can move layers again. */
-const QUIET_FRAMES = 3;
-
-/**
- * Track on-screen rects of nodes. Layout can change without React knowing (fonts, images, live
- * builds, transitions, typing), so rects are re-measured every frame — but only while something
- * changes: the loop sleeps after a few unchanged frames and wakes on any canvas change.
- */
-function useScreenRects(ids: string[]): Record<string, Rect | null> {
-  const [, force] = useReducer((x: number) => x + 1, 0);
-  const rects = useRef<Record<string, Rect | null>>({});
-  const idsKey = ids.join('|');
-  useLayoutEffect(() => {
-    // The camera counts too: page-anchored pins and gesture visuals are placed from it.
-    let cam = { ...camera() };
-    const measure = (): boolean => {
-      const now = camera();
-      let changed = Object.keys(rects.current).length !== ids.length || now.x !== cam.x || now.y !== cam.y || now.zoom !== cam.zoom;
-      cam = { ...now };
-      const next: Record<string, Rect | null> = {};
-      for (const id of ids) {
-        const r = screenRectOf(id);
-        next[id] = r;
-        if (!sameRect(r, rects.current[id])) changed = true;
-      }
-      if (changed) rects.current = next;
-      return changed;
-    };
-    let frame = 0;
-    let quiet = 0;
-    const tick = () => {
-      frame = 0;
-      if (measure()) {
-        quiet = 0;
-        // Render before this frame paints, so outlines move with the content.
-        flushSync(force);
-      } else if (++quiet >= QUIET_FRAMES && !layoutAnimating(ids)) return;
-      frame = requestAnimationFrame(tick);
-    };
-    const wake = () => {
-      quiet = 0;
-      if (!frame) frame = requestAnimationFrame(tick);
-    };
-    if (measure()) force();
-    wake();
-    const unsubscribe = subscribeLayout(wake);
-    return () => {
-      unsubscribe();
-      cancelAnimationFrame(frame);
-    };
-  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  return rects.current;
-}
 
 /** "Agent is working here": shares the artboard's label row and shrinks to its dots before the name does. */
 function AgentChip({ agent, first }: { agent: AgentPresence; first: boolean }) {
@@ -116,7 +48,6 @@ export const Overlay = memo(function Overlay() {
   const hoverId = useEditor((s) => s.hoverId);
   const agents = useEditor((s) => s.agents);
   const tool = useEditor((s) => s.tool);
-  const editingTextId = useEditor((s) => s.editingTextId);
   const zoom = useEditor((s) => (s.pageId && s.cameras[s.pageId]?.zoom) || 1);
   const topLevel = useEditor((s) => {
     const page = s.doc && s.pageId ? s.doc.pages[s.pageId] : undefined;
@@ -126,6 +57,7 @@ export const Overlay = memo(function Overlay() {
   const pageId = useEditor((s) => s.pageId);
   const commentsHidden = useEditor((s) => s.commentsHidden);
   const gesture = useSyncExternalStore(subscribeGesture, getGestureView);
+  const focus = useView((v) => v.focus);
 
   const agentBoards = agents.flatMap((a) => a.workingOn.map((id) => ({ a, id })));
   const boardAgents = new Map<string, AgentPresence[]>();
@@ -137,10 +69,6 @@ export const Overlay = memo(function Overlay() {
   const rects = useScreenRects(tracked);
   if (!doc) return null;
 
-  const single = selection.length === 1 ? doc.nodes[selection[0]!] : undefined;
-  const singleRect = single ? rects[single.id] : null;
-  const showHandles = !!single && !!singleRect && !single.isLocked && tool === 'select' && !editingTextId && single.component !== 'PageRoot';
-
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', overflow: 'hidden' }}>
       {/* Agent edits playing back: build outlines, fading deletions */}
@@ -150,7 +78,7 @@ export const Overlay = memo(function Overlay() {
       {topLevel.map((id) => {
         const node = doc.nodes[id];
         const r = rects[id];
-        if (!node || !r || node.component !== 'Frame' || r.width < 24) return null;
+        if (!node || !r || node.component !== 'Frame' || r.width < 24 || (focus && !focus.includes(id))) return null;
         const selected = selection.includes(id);
         const working = r.width >= 48 ? boardAgents.get(id) : undefined;
         return (
@@ -162,9 +90,15 @@ export const Overlay = memo(function Overlay() {
               data-op-overlay-ui
               title={displayName(node)}
               onPointerDown={(e) => {
-                if (e.button !== 0 || tool !== 'select') return;
+                if (e.button !== 0 || !picksLayers(tool)) return;
                 e.stopPropagation();
                 pressNode(e.nativeEvent, id);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!selected) setState({ selection: [id] });
+                setView({ menu: { x: e.clientX, y: e.clientY, world: null } });
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
@@ -213,74 +147,14 @@ export const Overlay = memo(function Overlay() {
         />
       )}
 
-      {/* Selection */}
-      {selection.map((id) => {
-        const r = rects[id];
-        if (!r) return null;
-        return (
-          <div
-            key={`sel-${id}`}
-            style={{ position: 'absolute', left: r.x, top: r.y, width: r.width, height: r.height, outline: '1.5px solid var(--op-selection)' }}
-          />
-        );
-      })}
-
-      {showHandles &&
-        HANDLES.map((h) => {
-          const r = singleRect!;
-          const x = h.includes('w') ? r.x : h.includes('e') ? r.x + r.width : r.x + r.width / 2;
-          const y = h.includes('n') ? r.y : h.includes('s') ? r.y + r.height : r.y + r.height / 2;
-          if ((h === 'n' || h === 's') && r.width < 24) return null;
-          if ((h === 'e' || h === 'w') && r.height < 24) return null;
-          return (
-            <div
-              key={h}
-              data-op-overlay-ui
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                startResize(e.nativeEvent, single!.id, h);
-              }}
-              style={{
-                position: 'absolute',
-                left: x - 4,
-                top: y - 4,
-                width: 8,
-                height: 8,
-                background: '#fff',
-                border: '1.5px solid var(--op-selection)',
-                borderRadius: 2,
-                pointerEvents: 'auto',
-                cursor: HANDLE_CURSOR[h],
-              }}
-            />
-          );
-        })}
-
-      {singleRect && single && (
-        <div
-          style={{
-            position: 'absolute',
-            left: singleRect.x + singleRect.width / 2,
-            top: singleRect.y + singleRect.height + 8,
-            transform: 'translateX(-50%)',
-            padding: '1px 6px',
-            borderRadius: 4,
-            background: 'var(--op-selection-strong)',
-            color: '#fff',
-            fontSize: 11,
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {Math.round(singleRect.width / zoom)} × {Math.round(singleRect.height / zoom)}
-        </div>
-      )}
+      <SelectionBox rects={rects} />
 
       {/* Gesture visuals */}
       {gesture.marquee && <ScreenRect world={gesture.marquee} style={{ background: 'rgba(13,153,255,0.08)', outline: '1px solid var(--op-selection)' }} />}
       {gesture.draw && <ScreenRect world={gesture.draw} style={{ outline: '1.5px dashed var(--op-selection)' }} />}
       {gesture.dropLine && <DropLine line={gesture.dropLine} />}
       {gesture.pencil && <PencilPreview points={gesture.pencil} zoom={zoom} />}
+      <GestureOverlay />
 
       {/* Comment pins */}
       {threads.map((t) => {

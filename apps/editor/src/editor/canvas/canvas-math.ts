@@ -162,3 +162,12 @@ export function opacityFromDigits(digit: number, previous: number | null): numbe
   if (previous === null) return digit === 0 ? 100 : digit * 10;
   return previous * 10 + digit;
 }
+
+/** Distance between numbered ruler ticks: a round number of px, at least 60 screen px apart. */
+export function rulerStep(zoom: number): number {
+  const least = 60 / zoom;
+  const power = 10 ** Math.floor(Math.log10(least));
+  const step = [1, 2, 5, 10].find((k) => k * power >= least)! * power;
+  // Below whole pixels there is nothing to line up with.
+  return Math.max(1, step);
+}

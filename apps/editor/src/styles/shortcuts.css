@@ -109,7 +109,7 @@
   grid-template-rows: 1fr;
 }
 .op-app.op-ui-hidden > .op-topbar,
-.op-app.op-ui-hidden .op-main > div > :not(.op-canvas) {
+.op-app.op-ui-hidden .op-main > div > :not(.op-canvas, .op-find, .op-focus-note) {
   display: none !important;
 }
 /* Collapsed panels (and hidden UI): the canvas takes the full width. */

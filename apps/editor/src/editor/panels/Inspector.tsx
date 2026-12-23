@@ -33,11 +33,16 @@ import {
   type NodeRecord,
   type StyleInput,
 } from '@openpaper/core';
-import { replayAnimations, setState, useEditor } from '../../state/store.ts';
+import { replayAnimations, useEditor } from '../../state/store.ts';
+import { layoutBox } from '../canvas/geometry.ts';
 import { ShaderInspector } from '../shaders/ShaderInspector.tsx';
 import { client, command } from '../../sync/session.ts';
 import { ColorSwatch } from '../../ui/ColorSwatch.tsx';
+import { bindingLabel } from '../hotkeys.ts';
+import { MAC } from '../shortcuts.ts';
 import { Select } from '../../ui/Select.tsx';
+import { ArrangeRow, FramePresets, LayoutGuidesSection, PresetSelect, ScaleSection, VectorSection } from './DesignSections.tsx';
+import { apply, ColorField, common, Section, Segmented, StyleField, toHex } from './fields.tsx';
 
 /** The untruncated name for tooltips (text layers are named after their first 20 characters). */
 export function fullName(node: NodeRecord): string {
@@ -51,158 +56,9 @@ function useSelectedNodes(): NodeRecord[] {
   return useMemo(() => (doc ? selection.map((id) => doc.nodes[id]).filter((n): n is NodeRecord => !!n) : []), [doc, selection]);
 }
 
-function common(nodes: NodeRecord[], prop: string): string | undefined | null {
-  const values = new Set(nodes.map((n) => n.styles[prop]));
-  return values.size === 1 ? [...values][0] : null; // null = mixed
-}
-
-function apply(nodes: NodeRecord[], styles: StyleInput) {
-  if (!nodes.length) return;
-  void command({ type: 'updateStyles', updates: [{ nodeIds: nodes.map((n) => n.id), styles }] });
-}
-
-const LENGTH = /^-?\d*\.?\d+$/;
-
-/** Text field bound to a style property (number → px for lengths). */
-function StyleField({
-  nodes,
-  prop,
-  label,
-  hint,
-  placeholder,
-  unitless,
-  width,
-}: {
-  nodes: NodeRecord[];
-  prop: string;
-  label?: React.ReactNode;
-  /** Tooltip naming the property (for icon labels). */
-  hint?: string;
-  placeholder?: string;
-  unitless?: boolean;
-  width?: number;
-}) {
-  const value = common(nodes, prop);
-  const shown = value === null ? '' : (value ?? '');
-  const [draft, setDraft] = useState(shown);
-  useEffect(() => setDraft(shown), [shown]);
-  const commit = () => {
-    const v = draft.trim();
-    if (v === shown) return;
-    apply(nodes, { [prop]: v === '' ? null : !unitless && LENGTH.test(v) ? `${v}px` : v });
-  };
-  return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, width }}>
-      {label && (
-        <span className="op-field-icon" title={hint}>
-          {label}
-        </span>
-      )}
-      <input
-        className="op-input"
-        value={draft}
-        placeholder={value === null ? 'Mixed' : placeholder}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
-          if (e.key === 'Escape') setDraft(shown);
-        }}
-      />
-    </label>
-  );
-}
-
-/** One context for reading colours back (the Inspector renders often; a canvas each time adds up). */
-let colorContext: CanvasRenderingContext2D | null = null;
-
-function toHex(color: string | undefined | null): string {
-  if (!color) return '#000000';
-  if (/^#[0-9a-f]{6}$/i.test(color)) return color;
-  if (/^#[0-9a-f]{3}$/i.test(color)) return `#${color.slice(1).split('').map((c) => c + c).join('')}`;
-  const ctx = (colorContext ??= document.createElement('canvas').getContext('2d')!);
-  ctx.fillStyle = '#000';
-  ctx.fillStyle = color;
-  const v = ctx.fillStyle;
-  return /^#[0-9a-f]{6}$/i.test(v) ? v : '#000000';
-}
-
-/** Show `hex` for `prop` on the canvas without committing it (null drops the preview). */
-function preview(nodes: NodeRecord[], prop: string, hex: string | null) {
-  setState((s) => {
-    const transient = { ...s.transient };
-    for (const n of nodes) {
-      const { [prop]: _, ...rest } = transient[n.id] ?? {};
-      if (hex) transient[n.id] = { ...rest, [prop]: hex };
-      else if (Object.keys(rest).length) transient[n.id] = rest;
-      else delete transient[n.id];
-    }
-    return { transient };
-  });
-}
-
-function ColorField({ nodes, prop, label }: { nodes: NodeRecord[]; prop: string; label: string }) {
-  const value = common(nodes, prop);
-  const [draft, setDraft] = useState(value ?? '');
-  useEffect(() => setDraft(value ?? ''), [value]);
-  return (
-    <div className="op-row">
-      <span className="op-label op-prop-label">
-        {label}
-      </span>
-      <ColorSwatch
-        hex={toHex(value)}
-        color={value ?? 'transparent'}
-        title={label}
-        onPreview={(hex) => preview(nodes, prop, hex)}
-        onCancel={() => preview(nodes, prop, null)}
-        onCommit={(hex) =>
-          command({ type: 'updateStyles', updates: [{ nodeIds: nodes.map((n) => n.id), styles: { [prop]: hex.toUpperCase() } }] }).finally(() =>
-            preview(nodes, prop, null)
-          )
-        }
-      />
-      <input
-        className="op-input"
-        value={draft}
-        placeholder={value === null ? 'Mixed' : 'none'}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft.trim() !== (value ?? '') && apply(nodes, { [prop]: draft.trim() || null })}
-        onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-      />
-    </div>
-  );
-}
-
-function Section({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
-  return (
-    <div className="op-section">
-      <div className="op-section-title">
-        <span>{title}</span>
-        {right}
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{children}</div>
-    </div>
-  );
-}
-
-function Segmented<T extends string>({ value, options, onChange }: { value: T | null; options: Array<{ id: T; icon?: React.ReactNode; label: string }>; onChange: (v: T) => void }) {
-  return (
-    <div className="op-toolbar" style={{ padding: 2 }}>
-      {options.map((o) => (
-        <button
-          key={o.id}
-          title={o.label}
-          className={`op-icon-btn small${value === o.id ? ' active' : ''}`}
-          style={{ width: o.icon ? 26 : 'auto', padding: o.icon ? 0 : '0 6px', fontSize: 11 }}
-          onClick={() => onChange(o.id)}
-        >
-          {o.icon ?? o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+/** One press of an arrow key, by the unit the value is in. */
+const LINE_STEP = { px: 1, '%': 1, '': 0.05, em: 0.05 };
+const LETTER_STEP = { px: 0.1, '%': 1, '': 0.01, em: 0.01 };
 
 type SizeMode = 'fixed' | 'hug' | 'fill';
 
@@ -225,8 +81,11 @@ function SizeRow({ nodes, prop }: { nodes: NodeRecord[]; prop: 'width' | 'height
   const parentFlex = String(parent?.styles.display ?? '').includes('flex');
   const isMain = parentFlex && (prop === 'width' ? parentDir.startsWith('row') : parentDir.startsWith('column'));
   const mode = sizeMode(first.styles[prop], first.styles.flexGrow, isMain);
-  const el = document.querySelector(`[data-op-id="${CSS.escape(first.id)}"]`) as HTMLElement | null;
-  const measured = el ? Math.round(prop === 'width' ? el.offsetWidth : el.offsetHeight) : 100;
+  const measure = (id: string) => {
+    const box = layoutBox(id);
+    return box ? Math.round(box[prop]) : undefined;
+  };
+  const measured = measure(first.id) ?? 100;
   const setMode = (m: SizeMode) => {
     if (m === 'fixed') apply(nodes, { [prop]: `${measured}px`, ...(isMain ? { flexGrow: null } : {}) });
     else if (m === 'hug') apply(nodes, { [prop]: 'fit-content', ...(isMain ? { flexGrow: null } : {}) });
@@ -234,7 +93,7 @@ function SizeRow({ nodes, prop }: { nodes: NodeRecord[]; prop: 'width' | 'height
   };
   return (
     <div className="op-row">
-      <StyleField nodes={nodes} prop={prop} label={prop === 'width' ? 'W' : 'H'} hint={prop === 'width' ? 'Width' : 'Height'} placeholder={`${measured}`} />
+      <StyleField nodes={nodes} prop={prop} label={prop === 'width' ? 'W' : 'H'} hint={prop === 'width' ? 'Width' : 'Height'} placeholder={`${measured}`} min={0} measure={measure} />
       <Select style={{ width: 70, flex: 'none' }} value={mode} options={SIZE_MODES} onChange={setMode} />
     </div>
   );
@@ -329,7 +188,7 @@ function MotionSection({ nodes }: { nodes: NodeRecord[] }) {
           />
         </div>
       )}
-      <StyleField nodes={nodes} prop="animation" hint="CSS animation (name, duration, easing, delay, repeat)" placeholder="none" unitless />
+      <StyleField nodes={nodes} prop="animation" hint="CSS animation (name, duration, easing, delay, repeat)" placeholder="none" text />
       {media && (
         <div className="op-grid-2">
           <label className="op-row" title="Loop">
@@ -405,7 +264,7 @@ function PageSettings() {
         </button>
       </div>
       <p className="op-label" style={{ margin: 0, lineHeight: 1.5 }}>
-        Select a layer to edit its styles. Press F to draw a frame, T for text, P to sketch.
+        Select a layer to edit its styles. Press F to draw a frame, T for text, P to sketch. Right-click the canvas for more, or press {bindingLabel('Mod+P', MAC)} to find any action.
       </p>
     </Section>
   );
@@ -414,8 +273,10 @@ function PageSettings() {
 export function Inspector() {
   const nodes = useSelectedNodes();
   const doc = useEditor((s) => s.doc);
+  const tool = useEditor((s) => s.tool);
   const fonts = useFontList();
   if (!doc) return null;
+  if (tool === 'frame') return <FramePresets />;
   if (!nodes.length) return <PageSettings />;
   const first = nodes[0]!;
   const parent = first.parentId ? doc.nodes[first.parentId] : undefined;
@@ -423,6 +284,8 @@ export function Inspector() {
   const positioned = pk === 'root' || pk === 'freeform' || first.styles.position === 'absolute';
   const allFrames = nodes.every((n) => n.component === 'Frame');
   const allSameShader = first.component.startsWith('Shader') && nodes.every((n) => n.component === first.component);
+  const allVectors = nodes.every((n) => n.component === 'SVG');
+  const isArtboard = nodes.length === 1 && pk === 'root' && first.component === 'Frame';
   const anyText = nodes.some((n) => n.component === 'Text');
   const display = common(nodes, 'display');
   const dir = common(nodes, 'flexDirection');
@@ -437,7 +300,10 @@ export function Inspector() {
           {nodes.length === 1 ? displayName(first) : `${nodes.length} layers`}
         </div>
         <div className="op-label op-truncate">{nodes.length === 1 ? first.component : 'Mixed selection'}</div>
+        <ArrangeRow nodes={nodes} />
       </div>
+
+      {tool === 'scale' && <ScaleSection nodes={nodes} />}
 
       <Section title={positioned ? 'Position & size' : 'Size'}>
         {positioned && (
@@ -448,9 +314,10 @@ export function Inspector() {
         )}
         <SizeRow nodes={nodes} prop="width" />
         <SizeRow nodes={nodes} prop="height" />
+        {isArtboard && <PresetSelect node={first} />}
         <div className="op-grid-2">
-          <StyleField nodes={nodes} prop="rotate" label={<RotateCw size={12} />} hint="Rotation" placeholder="0deg" unitless />
-          <StyleField nodes={nodes} prop="zIndex" label="Z" hint="Z-index" placeholder="auto" unitless />
+          <StyleField nodes={nodes} prop="rotate" label={<RotateCw size={12} />} hint="Rotation" placeholder="0deg" unit="deg" />
+          <StyleField nodes={nodes} prop="zIndex" label="Z" hint="Z-index" placeholder="auto" unit="" />
         </div>
       </Section>
 
@@ -488,8 +355,9 @@ export function Inspector() {
                   label={layout === 'column' ? <UnfoldVertical size={12} /> : <UnfoldHorizontal size={12} />}
                   hint="Gap"
                   placeholder="0"
+                  min={0}
                 />
-                <StyleField nodes={nodes} prop="padding" label={<SquareDashed size={12} />} hint="Padding" placeholder="0" />
+                <StyleField nodes={nodes} prop="padding" label={<SquareDashed size={12} />} hint="Padding" placeholder="0" min={0} />
               </div>
               <div className="op-grid-2">
                 <Select value={common(nodes, 'alignItems') ?? ''} options={ALIGN_ITEMS} onChange={(v) => apply(nodes, { alignItems: v || null })} />
@@ -498,7 +366,7 @@ export function Inspector() {
             </>
           )}
           {layout !== 'column' && layout !== 'row' && layout !== 'wrap' && (
-            <StyleField nodes={nodes} prop="padding" label={<SquareDashed size={12} />} hint="Padding" placeholder="0" />
+            <StyleField nodes={nodes} prop="padding" label={<SquareDashed size={12} />} hint="Padding" placeholder="0" min={0} />
           )}
           <label className="op-row" style={{ cursor: 'pointer' }}>
             <input type="checkbox" checked={common(nodes, 'overflow') === 'clip'} onChange={(e) => apply(nodes, { overflow: e.target.checked ? 'clip' : null })} />
@@ -507,8 +375,12 @@ export function Inspector() {
         </Section>
       )}
 
+      {allFrames && <LayoutGuidesSection nodes={nodes} />}
+      {allVectors && <VectorSection nodes={nodes} />}
+
       <Section title="Appearance">
-        <ColorField nodes={nodes} prop="backgroundColor" label="Fill" />
+        {/* A vector layer's colours are in its drawing; its background is what's behind it. */}
+        {(!allVectors || common(nodes, 'backgroundColor') !== undefined) && <ColorField nodes={nodes} prop="backgroundColor" label={allVectors ? 'Behind' : 'Fill'} />}
         {common(nodes, 'backgroundImage') && (
           <div className="op-row">
             <span className="op-label op-prop-label">
@@ -521,10 +393,10 @@ export function Inspector() {
           </div>
         )}
         <div className="op-grid-2">
-          <StyleField nodes={nodes} prop="opacity" label={<Contrast size={12} />} hint="Opacity" placeholder="1" unitless />
-          <StyleField nodes={nodes} prop="borderRadius" label={<SquareRoundCorner size={12} />} hint="Corner radius" placeholder="0" />
+          <StyleField nodes={nodes} prop="opacity" label={<Contrast size={12} />} hint="Opacity" placeholder="1" unit="" step={0.01} min={0} max={1} initial={1} />
+          <StyleField nodes={nodes} prop="borderRadius" label={<SquareRoundCorner size={12} />} hint="Corner radius" placeholder="0" min={0} />
         </div>
-        <StyleField nodes={nodes} prop="border" label={<Square size={12} />} hint="Border" placeholder="1px solid #E5E5E5" />
+        <StyleField nodes={nodes} prop="border" label={<Square size={12} />} hint="Border" placeholder="1px solid #E5E5E5" text />
         <div className="op-row">
           <span className="op-label op-prop-label">
             Shadow
@@ -556,12 +428,12 @@ export function Inspector() {
             </datalist>
           </label>
           <div className="op-grid-2">
-            <StyleField nodes={nodes} prop="fontSize" label={<ALargeSmall size={13} />} hint="Font size" placeholder="16px" />
+            <StyleField nodes={nodes} prop="fontSize" label={<ALargeSmall size={13} />} hint="Font size" placeholder="16px" min={1} initial={16} />
             <Select value={common(nodes, 'fontWeight') ?? '400'} options={WEIGHTS} onChange={(v) => apply(nodes, { fontWeight: v })} />
           </div>
           <div className="op-grid-2">
-            <StyleField nodes={nodes} prop="lineHeight" label={<MoveVertical size={12} />} hint="Line height" placeholder="normal" unitless />
-            <StyleField nodes={nodes} prop="letterSpacing" label={<MoveHorizontal size={12} />} hint="Letter spacing" placeholder="0em" unitless />
+            <StyleField nodes={nodes} prop="lineHeight" label={<MoveVertical size={12} />} hint="Line height" placeholder="normal" unit="" step={LINE_STEP} min={0} initial={1.2} />
+            <StyleField nodes={nodes} prop="letterSpacing" label={<MoveHorizontal size={12} />} hint="Letter spacing" placeholder="0em" unit="em" step={LETTER_STEP} />
           </div>
           <ColorField nodes={nodes} prop="color" label="Color" />
           <div className="op-row">

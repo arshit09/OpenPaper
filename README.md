@@ -19,8 +19,11 @@ It speaks the same MCP tool set as [Paper](https://paper.design) — the same na
 
 **Canvas**
 - Infinite canvas with pan/zoom; artboards are real DOM rendered with the exact CSS you'll ship
-- Tools: Move, Hand, Frame (artboards & frames), Rectangle, Ellipse, Text, Pencil (freehand → SVG), Image, Comment
-- Selection that respects depth (click / ⌘-click deep select / double-click to drill in), marquee, resize handles, drag to move or reorder flex children
+- Tools: Move, Scale, Hand, Frame (artboards & frames, with sizes for phones, desktops, print and social), Rectangle, Ellipse, Line, Arrow, Polygon, Star, Text, Pencil (freehand → SVG), Pen (curves), Image, Comment
+- Selection that respects depth (click / ⌘-click deep select / double-click to drill in), marquee, resize, rotate and corner radius handles for one layer or several, drag to move, reorder flex children or drop into another frame
+- Snapping to other layers, equal gaps and guides; rulers, layout guides (columns, rows, grids), pixel grid and an outline view
+- Quick actions (`Ctrl+P`), right-click menus, find and replace, batch rename, select matching or similar layers, tidy up, repeat in a grid, masks, focus mode
+- Present artboards full screen (`Ctrl+Enter`)
 - Freeform frames (absolute children) or flex layout (column / row / wrap) with gap, padding and alignment
 - Layers panel with drag & drop, rename, hide/lock; pages with dividers
 - Inspector for size modes (fixed / hug / fill), layout, fills, borders, radius, shadows, typography (all Google Fonts + local fonts) and a raw CSS editor
@@ -285,6 +288,8 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Action | Keys |
 |---|---|
 | Move / Hand / Frame / Rectangle / Ellipse / Text / Pencil / Comment | `V` / `H` / `F` or `A` / `R` / `O` / `T` / `P` / `C` or `Y` |
+| Scale (a layer with everything in it) / line / arrow | `K` / `L` / `Shift+L` |
+| Pen: click for corners, drag for curves; finish the path, take back a point | `Shift+P`; `Enter`, `Backspace` |
 | Shaders / pick a color (fills the selection, or copies it) | `S` / `I` |
 | Place image | `Ctrl+Shift+K` |
 | Pan | hold `Space` and drag, or middle-drag |
@@ -295,13 +300,20 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 
 | Action | Keys |
 |---|---|
+| Quick actions: find any command by name and run it | `Ctrl+P` |
+| Find layers and text / find and replace | `Ctrl+F` / `Ctrl+H` (macOS `⌘⌥F`) |
+| Present artboards full screen | `Ctrl+Enter` or `Ctrl+Alt+Enter` |
 | Zoom in / out | `+` / `-` (or `Ctrl+=` / `Ctrl+-`); `Ctrl`+scroll or pinch |
 | Zoom to 100% / fit / selection | `Shift+0` or `Ctrl+0` / `Shift+1` / `Shift+2` |
 | Pan with the keyboard (nothing selected, `Shift` = faster) | Arrows |
 | Next / previous artboard; next / previous page | `N` / `Shift+N`; `PageDown` / `PageUp` |
+| Previous / next artboard at the same zoom | `Home` / `End` |
+| Rulers and guides / layout guides / pixel grid / outlines | `Shift+R` / `Shift+G` / `Shift+'` / `Shift+O` |
+| Focus on the selection (hides everything else) | `Alt+F` |
 | Measure distances: select, then hover another layer | hold `Alt` |
 | Show / hide UI; collapse / expand panels | `.` or `Ctrl+\`; `Shift+\` or `Shift+.` |
-| Layers / Tokens panel; show / hide comments | `Alt+1` / `Alt+2`; `Shift+C` |
+| Layers / Tokens panel; Design / Code / Comments panel | `Alt+1` / `Alt+2`; `Alt+8` / `Alt+9` / `Alt+0` |
+| Collapse the layer list; show / hide comments | `Alt+L`; `Shift+C` |
 | Pause / play animations; replay them | `Alt+P`; `Alt+Shift+P` |
 | Keyboard shortcuts | `Ctrl+Shift+?` or `Ctrl+/` |
 
@@ -313,6 +325,9 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Next / previous sibling | `Tab` / `Shift+Tab` |
 | Select children (or edit text) / select parent | `Enter` / `Shift+Enter` or `\` |
 | Add to selection / select inside frames / one level deeper | `Shift`+click / `Ctrl`+click / double-click |
+| Select an area, also inside frames | drag / `Ctrl`+drag on an empty spot |
+| Select a range in the layer list / add one layer | `Shift`+click / `Ctrl`+click |
+| Select the matching layers in other artboards | `Ctrl+Alt+A` |
 
 **Edit**
 
@@ -323,8 +338,9 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Cut / copy / paste (as HTML; into a selected frame) | `Ctrl+X` / `Ctrl+C` / `Ctrl+V` |
 | Paste on top of the selection / paste to replace it | `Ctrl+Shift+V` / `Ctrl+Shift+R` |
 | Copy / paste styles | `Ctrl+Alt+C` / `Ctrl+Alt+V` |
-| Duplicate | `Ctrl+D`, or `Alt`+drag |
-| Delete / rename | `Delete` or `Backspace` / `Ctrl+R` or `F2` |
+| Duplicate (after moving the copy, again by the same step) | `Ctrl+D`, or `Alt`+drag |
+| Delete / rename (several layers at once, too) | `Delete` or `Backspace` / `Ctrl+R` or `F2` |
+| Everything else you can do with a layer | right-click |
 | Opacity: `1` = 10% … `0` = 100%, two quick digits for an exact value | `0`–`9` |
 | Show / hide; lock / unlock; unlock all | `Ctrl+Shift+H`; `Ctrl+Shift+L`; `Ctrl+Shift+Alt+L` |
 | Copy as PNG / Tailwind / React | `Ctrl+Shift+C` / `Alt+T` / `Alt+R` |
@@ -335,10 +351,16 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 
 | Action | Keys |
 |---|---|
-| Nudge 1px / 10px (flex children trade places) | Arrows / `Shift`+arrows |
+| Move into another frame / keep it in its own | drag / hold `Space` while dragging |
+| Move or resize without snapping | hold `Ctrl` |
+| Nudge 1px / 10px (flex children trade places; the steps are in the zoom menu) | Arrows / `Shift`+arrows |
 | Resize 1px / 10px | `Ctrl`+arrows / `Ctrl+Shift`+arrows |
 | Move along one axis / keep proportions / resize from the center | `Shift`+drag / `Shift`+drag a handle / `Alt`+drag a handle |
-| Draw as a square / from the center | `Shift` / `Alt` while drawing |
+| Draw as a square / from the center / move it while drawing | `Shift` / `Alt` / `Space` while drawing |
+| Rotate; in steps of 15° | drag just outside a corner; hold `Shift` |
+| Rotate by 1° / 15° | `Ctrl+Alt+←` `→` / with `Shift` |
+| Round all corners / one corner | drag a corner dot / `Alt`+drag it |
+| Fit an edge to the content / to the parent | double-click it / `Alt`+double-click it |
 | Bring forward / send backward | `Ctrl+]` / `Ctrl+[` (or `Ctrl+Alt+↓` / `Ctrl+Alt+↑`) |
 | Bring to front / send to back | `]` / `[` (or `Ctrl+Shift+]` / `Ctrl+Shift+[`, `Ctrl+Alt+]` / `Ctrl+Alt+[`) |
 | Group / wrap in frame / ungroup | `Ctrl+G` / `Ctrl+Alt+G` or `Shift+F` / `Ctrl+Shift+G` or `Ctrl+Backspace` |
@@ -346,9 +368,13 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Align left / right / top / bottom | `Alt+A` / `Alt+D` / `Alt+W` / `Alt+S` |
 | Align horizontal / vertical centers | `Alt+H` / `Alt+V` |
 | Distribute horizontally / vertically | `Alt+Shift+H` / `Alt+Shift+V` (macOS `⌃⌥H` / `⌃⌥V`) |
+| Tidy up: even gaps, or a grid | `Ctrl+Alt+Shift+T` (macOS `⌃⌥T`) |
+| Repeat in a grid | `Alt+G` |
+| Mask with the bottom layer | `Ctrl+Alt+M` (macOS `⌃⌘M`) |
 | Flip horizontal / vertical | `Shift+H` / `Shift+V` |
 | Resize to fit content / fill the parent | `Ctrl+Alt+Shift+R` / `Ctrl+Alt+Shift+F` |
 | Clip content; swap fill and border | `Alt+C`; `Shift+X` |
+| Remove fill / remove border | `Alt+/` / `Shift+/` |
 
 **Text**
 
@@ -360,6 +386,8 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Font weight − / + | `Ctrl+Alt+,` / `Ctrl+Alt+.` |
 | Line height − / + | `Alt+Shift+,` / `Alt+Shift+.` |
 | Letter spacing − / + | `Alt+,` / `Alt+.` |
+
+Number fields in the Design panel do sums (`100+20*2`), change what's there (`+10`, `*2`, also for several layers at once) and step with `↑` and `↓` (`Shift` for a big step, `Alt` for a tenth). Drag a field's label to change its value.
 
 Shortcuts never fire while you type in a field or edit text. A browser keeps a few keys for itself (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`).
 

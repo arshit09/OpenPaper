@@ -1,13 +1,32 @@
-import { FREEFORM_DISPLAY, parentKindOf, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
-import { camera, getState, isReadOnly, setCamera, setState } from '../../state/store.ts';
+import { FREEFORM_DISPLAY, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { camera, getState, isReadOnly, picksLayers, setCamera, setState } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
-import { fitCamera, lockAxis } from './canvas-math.ts';
+import { rememberCopies } from '../copies.ts';
+import { getView, setView } from '../view-prefs.ts';
+import { fitCamera, lockAxis, type Segment } from './canvas-math.ts';
+import {
+  blockMoves,
+  containerAt,
+  containerOrigin,
+  dropStyles,
+  isFlow,
+  isPlaced,
+  pageRoot,
+  placeDrawing,
+  px,
+  px2,
+  slotIn,
+  SNAP_REACH,
+  snapTargets,
+  type Container,
+} from './drop.ts';
 import {
   chainOf,
   clientToWorld,
   drillTarget,
   elementFor,
   hitStack,
+  layoutBox,
   pickTarget,
   rectsIntersect,
   unionRects,
@@ -16,16 +35,43 @@ import {
   type Point,
   type Rect,
 } from './geometry.ts';
+import { finishPen, penActive, penDown, penMove, penUp } from './pen.ts';
+import { lineDrawing, polygonSvg, snapDirection } from './shapes.ts';
+import { edgeView, moveBox, NO_SNAP, snapEdges, snapMove, snapPoint, snapView, type SnapTargets, type SnapView } from './snapping.ts';
+import {
+  formatRadii,
+  handleDirection,
+  normalizeAngle,
+  parseRadii,
+  placeInGroup,
+  resizeGroupBox,
+  resizeOffset,
+  resizeSize,
+  rotate,
+  rotationOf,
+  turnAround,
+  turnBetween,
+  type Radii,
+} from './transform.ts';
 
 /** Ephemeral gesture state rendered by the overlay. */
 export interface GestureView {
   marquee: Rect | null;
   draw: Rect | null;
   pencil: Point[] | null;
-  dropLine: { x1: number; y1: number; x2: number; y2: number } | null;
+  /** The line or arrow being drawn. */
+  line: { from: Point; to: Point; arrow: boolean } | null;
+  dropLine: Segment | null;
+  /** The other frame a dragged layer would drop into. */
+  dropTarget: string | null;
+  /** What the layer lines up with right now. */
+  snap: SnapView;
+  /** Shown in place of the selection's size: the angle while rotating, the radius while rounding corners. */
+  label: string | null;
 }
 
-let gestureView: GestureView = { marquee: null, draw: null, pencil: null, dropLine: null };
+const NO_GESTURE: GestureView = { marquee: null, draw: null, pencil: null, line: null, dropLine: null, dropTarget: null, snap: NO_SNAP, label: null };
+let gestureView = NO_GESTURE;
 const gestureListeners = new Set<() => void>();
 export function getGestureView() {
   return gestureView;
@@ -35,6 +81,7 @@ export function subscribeGesture(l: () => void) {
   return () => gestureListeners.delete(l);
 }
 function setGesture(patch: Partial<GestureView>) {
+  if ((Object.keys(patch) as Array<keyof GestureView>).every((k) => gestureView[k] === patch[k])) return;
   gestureView = { ...gestureView, ...patch };
   for (const l of gestureListeners) l();
 }
@@ -70,8 +117,11 @@ export function setModes(patch: Partial<KeyModes>) {
 export interface ToolView {
   /** Zoom tool brush in viewport-relative screen px. */
   zoomRect: Rect | null;
-  /** Alt-drag: copies of `ids` follow the pointer by (dx, dy) world px; a `flow` copy drops into a slot. */
-  clone: { ids: string[]; dx: number; dy: number; flow: boolean } | null;
+  /**
+   * Alt-drag: copies of `ids` follow the pointer by (dx, dy) world px; a `flow` copy drops into a slot.
+   * `move`: not copies but the layers themselves, on their way into another frame (theirs may clip them).
+   */
+  clone: { ids: string[]; dx: number; dy: number; flow: boolean; move?: boolean } | null;
 }
 
 let toolView: ToolView = { zoomRect: null, clone: null };
@@ -96,10 +146,6 @@ export function setSpaceHeld(v: boolean) {
 
 const DRAG_THRESHOLD = 3;
 
-function px(n: number) {
-  return `${Math.round(n)}px`;
-}
-
 /** The parts of a pointer event gestures read (a modifier change replays the last position). */
 export interface PointerLike {
   clientX: number;
@@ -115,33 +161,29 @@ function remember(e: PointerLike) {
   lastPointer = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey };
 }
 
-/** Deepest Frame (or page root) under a client point that can receive new children. */
-function containerAt(clientX: number, clientY: number): { id: string; node: NodeRecord } | null {
-  const s = getState();
-  const doc = s.doc;
-  const page = doc && s.pageId ? doc.pages[s.pageId] : undefined;
-  if (!doc || !page) return null;
-  for (const id of hitStack(clientX, clientY)) {
-    const node = doc.nodes[id];
-    if (node?.component === 'Frame' && !chainOf(doc, id).some((n) => n.isLocked)) return { id, node };
-  }
-  const root = doc.nodes[page.rootId];
-  return root ? { id: root.id, node: root } : null;
-}
-
-/** Origin of a container's padding box in world coordinates (page root = 0,0). */
-function containerOrigin(container: NodeRecord): Point {
-  if (container.component === 'PageRoot') return { x: 0, y: 0 };
-  const el = elementFor(container.id) as HTMLElement | null;
-  const rect = worldRectOf(container.id);
-  if (!el || !rect) return { x: 0, y: 0 };
-  return { x: rect.x + el.clientLeft, y: rect.y + el.clientTop };
-}
-
 // ---------------------------------------------------------------------------
 
-type MoveItem = { id: string; left: number; top: number; mode: 'absolute' | 'flow' };
-type Slot = { id: string; parentId: string; index: number };
+type MoveItem = { id: string; left: number; top: number; placed: boolean };
+
+/** A layer whose box a handle changes. */
+interface BoxItem {
+  id: string;
+  node: NodeRecord;
+  /** As laid out, before it is turned. */
+  box: Rect;
+  world: Rect;
+  angle: number;
+  placed: boolean;
+}
+
+/** What a handle makes of a layer. `factor`: scaled with everything in it. */
+interface BoxChange {
+  width?: number;
+  height?: number;
+  left?: number;
+  top?: number;
+  factor?: number;
+}
 
 type Gesture =
   | { kind: 'pan'; startX: number; startY: number; camX: number; camY: number }
@@ -152,104 +194,269 @@ type Gesture =
       targetId: string | null;
       shift: boolean;
       wasSelected: boolean;
+      /** Ctrl held on an empty spot: dragging selects layers inside frames. */
+      deep: boolean;
+      /** What Shift adds a marquee to. */
+      additive: string[];
     }
   | {
       kind: 'move';
       startX: number;
       startY: number;
       items: MoveItem[];
-      /** Flow child: the slot it moves to (index without itself), or where its copy goes (index among all children). */
-      reorder: Slot | null;
+      skip: Set<string>;
+      /** The frame all of them are in, if it is the same one. */
+      home: Container | null;
+      /** The pointer was over `home` when the drag began (a layer can stick out of its frame). */
+      fromInside: boolean;
+      box: Rect;
+      /** Where they go when dropped now, and the place among the children of a flow frame. */
+      to: Container | null;
+      slot: number | null;
       /** Alt held: the originals stay and copies follow the pointer. */
       clone: boolean;
       dx: number;
       dy: number;
+      targets: Map<string, SnapTargets>;
     }
-  | { kind: 'marquee'; start: Point; additive: string[]; scopeParentId: string | null }
+  | { kind: 'marquee'; start: Point; additive: string[]; scopeParentId: string | null; deep: Array<{ id: string; rect: Rect }> | null }
   | {
       kind: 'draw';
-      tool: 'frame' | 'rectangle' | 'ellipse' | 'text';
+      tool: 'frame' | 'rectangle' | 'ellipse' | 'polygon' | 'star' | 'text';
       start: Point;
-      startClient: Point;
-      container: { id: string; node: NodeRecord };
+      container: Container;
+      targets: SnapTargets;
       rect: Rect | null;
+      last: Point;
     }
-  | { kind: 'pencil'; points: Point[]; container: { id: string; node: NodeRecord } }
+  | { kind: 'line'; arrow: boolean; from: Point; to: Point; container: Container; targets: SnapTargets; last: Point }
+  | { kind: 'pen' }
+  | { kind: 'pencil'; points: Point[]; container: Container }
   | {
       kind: 'resize';
-      id: string;
-      handle: string;
+      items: BoxItem[];
+      handle: ResizeHandle;
       startX: number;
       startY: number;
-      w: number;
-      h: number;
-      left: number;
-      top: number;
-      positioned: boolean;
-      changed: boolean;
+      /** What the handle sits on: the layer, or all of them together. */
+      box: Rect;
+      /** The Scale tool: everything in the layers grows with them. */
+      scale: boolean;
+      targets: SnapTargets | null;
+      result: Map<string, BoxChange> | null;
     }
+  | { kind: 'rotate'; items: Array<BoxItem & { own: number }>; center: Point; start: Point; turn: number }
+  | { kind: 'radius'; item: BoxItem; corner: number; startX: number; startY: number; from: Radii; to: Radii | null }
   | { kind: 'zoom'; startX: number; startY: number };
 
 export type ResizeHandle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+type Resize = Extract<Gesture, { kind: 'resize' }>;
+type Move = Extract<Gesture, { kind: 'move' }>;
 
-/** Begin resizing a node from one of its handles. */
-export function startResize(e: PointerEvent, id: string, handle: ResizeHandle) {
-  const s = getState();
-  const node = s.doc?.nodes[id];
-  const el = elementFor(id) as HTMLElement | null;
-  if (!node || !el || node.isLocked || isReadOnly()) return;
-  const parent = node.parentId ? s.doc!.nodes[node.parentId] : undefined;
-  const kind = parentKindOf(parent);
-  const box = el.getBoundingClientRect();
-  const zoom = camera().zoom;
+function boxItems(ids: readonly string[]): BoxItem[] {
+  const doc = getState().doc;
+  return ids.flatMap((id): BoxItem[] => {
+    const node = doc?.nodes[id];
+    const box = layoutBox(id);
+    const world = worldRectOf(id);
+    return node && !node.isLocked && box && world ? [{ id, node, box, world, angle: rotationOf(node.styles), placed: isPlaced(node) }] : [];
+  });
+}
+
+/** Lines up with layers and guides unless that is turned off, or Ctrl is held. */
+const snaps = (e: PointerLike) => getView().snap && !e.ctrlKey && !e.metaKey;
+const reach = () => SNAP_REACH / camera().zoom;
+
+/** The frame every one of the layers is in. */
+function commonParent(nodes: NodeRecord[]): Container | null {
+  const parentId = nodes[0]?.parentId;
+  const node = parentId ? getState().doc?.nodes[parentId] : undefined;
+  return node && nodes.every((n) => n.parentId === parentId) ? { id: node.id, node } : null;
+}
+
+/** Begin resizing (or, with the Scale tool, scaling) layers from one of their handles. */
+export function startResize(e: PointerEvent, ids: readonly string[], handle: ResizeHandle) {
+  if (isReadOnly() || e.button !== 0) return;
+  let items = boxItems(ids);
+  // Together they change as one box, which layers in a flex layout have no part in.
+  if (ids.length > 1) items = items.filter((i) => i.placed);
+  const box = unionRects(items.map((i) => i.world));
+  if (!box) return;
+  const home = commonParent(items.map((i) => i.node));
   remember(e);
   gesture = {
     kind: 'resize',
-    id,
+    items,
     handle,
     startX: e.clientX,
     startY: e.clientY,
-    w: box.width / zoom,
-    h: box.height / zoom,
-    left: el.offsetLeft,
-    top: el.offsetTop,
-    positioned: kind === 'root' || kind === 'freeform' || node.styles.position === 'absolute',
-    changed: false,
+    box,
+    scale: getState().tool === 'scale',
+    targets: home && items.every((i) => i.placed) ? snapTargets(home.node, new Set(ids)) : null,
+    result: null,
   };
+}
+
+/** Begin turning layers around their middle. */
+export function startRotate(e: PointerEvent, ids: readonly string[]) {
+  if (isReadOnly() || e.button !== 0) return;
+  const items = boxItems(ids).map((i) => ({ ...i, own: rotationOf({ rotate: i.node.styles.rotate }) }));
+  const box = unionRects(items.map((i) => i.world));
+  if (!box) return;
+  remember(e);
+  gesture = { kind: 'rotate', items, center: { x: box.x + box.width / 2, y: box.y + box.height / 2 }, start: clientToWorld(e.clientX, e.clientY), turn: 0 };
+}
+
+/** Begin rounding corners from the handle inside one (0 top-left, clockwise). */
+export function startRadius(e: PointerEvent, id: string, corner: number) {
+  const item = isReadOnly() || e.button !== 0 ? undefined : boxItems([id])[0];
+  const from = item && parseRadii(item.node.styles);
+  if (!item || !from) return;
+  remember(e);
+  gesture = { kind: 'radius', item, corner, startX: e.clientX, startY: e.clientY, from, to: null };
 }
 
 /** Pressing an artboard's label selects it and lets you drag it. */
 export function pressNode(e: PointerEvent, id: string) {
   const s = getState();
   remember(e);
-  gesture = { kind: 'press', startX: e.clientX, startY: e.clientY, targetId: id, shift: e.shiftKey, wasSelected: s.selection.includes(id) };
+  gesture = { kind: 'press', startX: e.clientX, startY: e.clientY, targetId: id, shift: e.shiftKey, wasSelected: s.selection.includes(id), deep: false, additive: [] };
   if (e.shiftKey) setState({ selection: s.selection.includes(id) ? s.selection : [...s.selection, id] });
   else if (!s.selection.includes(id)) setState({ selection: [id] });
 }
 
-/** Shift keeps the aspect ratio; Alt resizes around the center. */
-function resizeBox(g: Extract<Gesture, { kind: 'resize' }>, e: PointerLike) {
+const middle = (r: Rect): Point => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+
+/** New boxes for the layers a handle is dragging. Shift keeps the proportions, Alt the middle; the Scale tool always does the first. */
+function resized(g: Resize, e: PointerLike): { changes: Map<string, BoxChange>; snap: SnapView } {
   const zoom = camera().zoom;
-  const dx = (e.clientX - g.startX) / zoom;
-  const dy = (e.clientY - g.startY) / zoom;
-  const sx = g.handle.includes('e') ? 1 : g.handle.includes('w') ? -1 : 0;
-  const sy = g.handle.includes('s') ? 1 : g.handle.includes('n') ? -1 : 0;
-  const k = e.altKey ? 2 : 1;
-  let w = g.w + sx * dx * k;
-  let h = g.h + sy * dy * k;
-  if (e.shiftKey && g.w > 0 && g.h > 0) {
-    const ratio = g.w / g.h;
-    if (sx && sy) {
-      if (Math.abs(w - g.w) > Math.abs(h - g.h) * ratio) h = w / ratio;
-      else w = h * ratio;
-    } else if (sx) h = w / ratio;
-    else w = h * ratio;
+  const { sx, sy } = handleDirection(g.handle);
+  const d = { x: (e.clientX - g.startX) / zoom, y: (e.clientY - g.startY) / zoom };
+  const opts = { keepRatio: e.shiftKey || g.scale, fromCenter: e.altKey };
+  const changes = new Map<string, BoxChange>();
+  const single = g.items.length === 1 ? g.items[0]! : null;
+  const angle = single?.angle ?? 0;
+  const targets = g.targets && !angle && !opts.keepRatio && !opts.fromCenter && snaps(e) ? g.targets : null;
+  let snap = NO_SNAP;
+
+  if (single) {
+    const { box, world } = single;
+    let size = resizeSize(box, sx, sy, rotate(d, -angle), opts);
+    if (targets) {
+      const off = resizeOffset(box, size, sx, sy, 0, false);
+      const to = snapEdges({ x: world.x + off.x, y: world.y + off.y, ...size }, sx, sy, targets, reach());
+      snap = edgeView(to, sx, sy, targets);
+      size = { width: to.width, height: to.height };
+    }
+    size = { width: Math.max(1, Math.round(size.width)), height: Math.max(1, Math.round(size.height)) };
+    const factor = g.scale ? (sx || !sy ? size.width / box.width : size.height / box.height) : undefined;
+    if (factor) size = { width: box.width * factor, height: box.height * factor };
+    const off = resizeOffset(box, size, sx, sy, angle, opts.fromCenter);
+    const change: BoxChange = factor ? { factor } : {};
+    if (!factor && (sx || opts.keepRatio)) change.width = size.width;
+    if (!factor && (sy || opts.keepRatio)) change.height = size.height;
+    if (single.placed) Object.assign(change, { left: box.x + off.x, top: box.y + off.y });
+    changes.set(single.id, change);
+    return { changes, snap };
   }
-  w = Math.max(1, w);
-  h = Math.max(1, h);
-  const left = e.altKey ? g.left + (g.w - w) / 2 : sx < 0 ? g.left + (g.w - w) : g.left;
-  const top = e.altKey ? g.top + (g.h - h) / 2 : sy < 0 ? g.top + (g.h - h) : g.top;
-  return { w, h, left, top };
+
+  let to = resizeGroupBox(g.box, sx, sy, d, opts);
+  if (targets) {
+    to = snapEdges(to, sx, sy, targets, reach());
+    snap = edgeView(to, sx, sy, targets);
+  }
+  const factor = to.width / g.box.width;
+  for (const i of g.items) {
+    const next = placeInGroup(i.world, g.box, to);
+    const from = middle(i.world);
+    const at = middle(next);
+    const change: BoxChange = {};
+    let { width, height } = i.box;
+    if (g.scale) {
+      change.factor = factor;
+      width *= factor;
+      height *= factor;
+    } else if (!i.angle) {
+      // Text keeps finding its own size; a turned layer keeps its shape and only moves along.
+      if (i.node.component !== 'Text' || i.node.styles.width !== undefined) change.width = width = Math.max(1, Math.round(next.width));
+      if (i.node.component !== 'Text' || i.node.styles.height !== undefined) change.height = height = Math.max(1, Math.round(next.height));
+    }
+    const sized = change.width !== undefined || change.factor !== undefined;
+    // By the corner rather than the middle, so layers side by side stay side by side in whole pixels.
+    change.left = i.angle || !sized ? i.box.x + (at.x - from.x) - (width - i.box.width) / 2 : i.box.x + (next.x - i.world.x);
+    change.top = i.angle || !sized ? i.box.y + (at.y - from.y) - (height - i.box.height) / 2 : i.box.y + (next.y - i.world.y);
+    changes.set(i.id, change);
+  }
+  return { changes, snap };
+}
+
+/** CSS that shows a change before it is made. Scaling only stretches the picture; the layers in it change on release. */
+function previewOf(i: BoxItem, c: BoxChange): Record<string, string> {
+  const css: Record<string, string> = {};
+  if (c.width !== undefined) css.width = px(c.width);
+  if (c.height !== undefined) css.height = px(c.height);
+  let { left, top } = c;
+  if (c.factor) {
+    css.scale = String(c.factor);
+    // `scale` grows around the middle, not from left/top.
+    if (left !== undefined) left += (i.box.width * (c.factor - 1)) / 2;
+    if (top !== undefined) top += (i.box.height * (c.factor - 1)) / 2;
+  }
+  if (left !== undefined) Object.assign(css, { left: px2(left), right: 'auto' });
+  if (top !== undefined) Object.assign(css, { top: px2(top), bottom: 'auto' });
+  return css;
+}
+
+const place = (node: NodeRecord, left: number | undefined, top: number | undefined, unit: (n: number) => string): StyleInput => ({
+  ...(left !== undefined ? { left: unit(left), ...(node.styles.right !== undefined ? { right: null } : {}) } : {}),
+  ...(top !== undefined ? { top: unit(top), ...(node.styles.bottom !== undefined ? { bottom: null } : {}) } : {}),
+});
+
+function commitResize(g: Resize) {
+  const changes = g.items.flatMap((i) => (g.result?.get(i.id) ? [{ i, c: g.result.get(i.id)! }] : []));
+  if (!changes.length) return;
+  // Whole pixels, except where turning or scaling needs the fractions to keep the other side still.
+  const unit = (i: BoxItem) => (i.angle || g.scale ? px2 : px);
+  const done = g.scale
+    ? command({ type: 'scale', items: changes.map(({ i, c }) => ({ nodeId: i.id, factor: c.factor ?? 1, styles: place(i.node, c.left, c.top, unit(i)) })) })
+    : command({
+        type: 'updateStyles',
+        updates: changes.map(({ i, c }) => ({
+          nodeIds: [i.id],
+          styles: { ...(c.width !== undefined ? { width: px(c.width) } : {}), ...(c.height !== undefined ? { height: px(c.height) } : {}), ...place(i.node, c.left, c.top, unit(i)) },
+        })),
+      });
+  void done.finally(() => setState({ transient: {} }));
+}
+
+/** Each layer's own turn and, when several turn together, where its middle goes. */
+function turned(g: Extract<Gesture, { kind: 'rotate' }>, i: BoxItem & { own: number }): { rotate: string; left?: number; top?: number } {
+  const out: { rotate: string; left?: number; top?: number } = { rotate: `${Math.round(normalizeAngle(i.own + g.turn) * 100) / 100}deg` };
+  if (g.items.length > 1 && i.placed) {
+    const from = middle(i.world);
+    const to = turnAround(from, g.center, g.turn);
+    out.left = i.box.x + to.x - from.x;
+    out.top = i.box.y + to.y - from.y;
+  }
+  return out;
+}
+
+function commitRotate(g: Extract<Gesture, { kind: 'rotate' }>) {
+  if (!g.turn) return setState({ transient: {} });
+  const updates = g.items.map((i) => {
+    const t = turned(g, i);
+    return { nodeIds: [i.id], styles: { rotate: t.rotate === '0deg' ? null : t.rotate, ...place(i.node, t.left, t.top, px2) } as StyleInput };
+  });
+  void command({ type: 'updateStyles', updates }).finally(() => setState({ transient: {} }));
+}
+
+const CORNERS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'];
+
+function commitRadius(g: Extract<Gesture, { kind: 'radius' }>) {
+  if (!g.to) return;
+  const styles: StyleInput = { borderRadius: g.to.every((n) => n === 0) ? null : formatRadii(g.to) };
+  for (const k of CORNERS) if (g.item.node.styles[k] !== undefined) styles[k] = null;
+  void command({ type: 'updateStyles', updates: [{ nodeIds: [g.item.id], styles }] }).finally(() => setState({ transient: {} }));
 }
 
 /** Shift draws a square; Alt draws from the center. */
@@ -276,6 +483,7 @@ export function onPointerDown(e: PointerEvent) {
   const s = getState();
   if (!s.doc || !s.pageId) return;
   if (s.editingTextId) return;
+  if (getView().guide) setView({ guide: null });
   const cam = camera();
   remember(e);
 
@@ -297,10 +505,30 @@ export function onPointerDown(e: PointerEvent) {
     case 'frame':
     case 'rectangle':
     case 'ellipse':
+    case 'polygon':
+    case 'star':
     case 'text': {
       const container = containerAt(e.clientX, e.clientY);
       if (!container) return;
-      gesture = { kind: 'draw', tool, start: world, startClient: { x: e.clientX, y: e.clientY }, container, rect: null };
+      const targets = snapTargets(container.node, new Set());
+      const start = drawPoint(world, targets, e);
+      gesture = { kind: 'draw', tool, start, container, targets, rect: null, last: world };
+      return;
+    }
+    case 'line':
+    case 'arrow': {
+      const container = containerAt(e.clientX, e.clientY);
+      if (!container) return;
+      const targets = snapTargets(container.node, new Set());
+      const from = drawPoint(world, targets, e);
+      gesture = { kind: 'line', arrow: tool === 'arrow', from, to: from, container, targets, last: world };
+      return;
+    }
+    case 'pen': {
+      const container = penActive() ? pageRoot() : containerAt(e.clientX, e.clientY);
+      if (!container) return;
+      gesture = { kind: 'pen' };
+      penDown(world, container, e.shiftKey);
       return;
     }
     case 'pencil': {
@@ -317,14 +545,14 @@ export function onPointerDown(e: PointerEvent) {
     }
     default: {
       const deep = e.metaKey || e.ctrlKey;
-      let targetId = pickTarget(e.clientX, e.clientY, deep);
-      // Clicking an artboard's empty background (when it has content) starts a marquee instead.
-      if (targetId && !deep) {
+      const picked = pickTarget(e.clientX, e.clientY, deep);
+      let targetId = picked;
+      // Pressing the empty background of an artboard (or, with Ctrl, of any frame) starts a marquee instead.
+      if (targetId && !s.selection.includes(targetId)) {
         const node = s.doc.nodes[targetId];
         const parent = node?.parentId ? s.doc.nodes[node.parentId] : undefined;
-        if (node && parent?.component === 'PageRoot' && node.children.length > 0 && !s.selection.includes(targetId)) {
-          const hit = hitStack(e.clientX, e.clientY)[0];
-          if (hit === targetId) targetId = null;
+        if (node?.component === 'Frame' && node.children.length > 0 && (deep || parent?.component === 'PageRoot')) {
+          if (hitStack(e.clientX, e.clientY)[0] === targetId) targetId = null;
         }
       }
       gesture = {
@@ -334,7 +562,14 @@ export function onPointerDown(e: PointerEvent) {
         targetId,
         shift: e.shiftKey,
         wasSelected: !!targetId && s.selection.includes(targetId),
+        deep,
+        additive: e.shiftKey ? s.selection : [],
       };
+      // Ctrl+click on a frame's background still picks that frame; only dragging from it is a marquee.
+      if (deep && picked && !targetId) {
+        setState({ selection: e.shiftKey ? [...s.selection, picked] : [picked] });
+        return;
+      }
       if (targetId && !e.shiftKey && !s.selection.includes(targetId)) setState({ selection: [targetId] });
       if (targetId && e.shiftKey && !s.selection.includes(targetId)) setState({ selection: [...s.selection, targetId] });
       if (!targetId && !e.shiftKey) setState({ selection: [] });
@@ -346,7 +581,8 @@ export function onPointerMove(e: PointerLike) {
   const s = getState();
   remember(e);
   if (!gesture) {
-    if (s.tool === 'select' && !modes.space && !modes.zoom) {
+    if (penActive()) penMove(clientToWorld(e.clientX, e.clientY), e.shiftKey);
+    if (picksLayers(s.tool) && !modes.space && !modes.zoom) {
       const hover = pickTarget(e.clientX, e.clientY, e.metaKey || e.ctrlKey);
       if (hover !== s.hoverId) setState({ hoverId: hover });
     }
@@ -371,41 +607,14 @@ export function onPointerMove(e: PointerLike) {
       else {
         const start = clientToWorld(gesture.startX, gesture.startY);
         const scopeNode = scopeParentFor(gesture.startX, gesture.startY);
-        gesture = { kind: 'marquee', start, additive: gesture.shift ? s.selection : [], scopeParentId: scopeNode };
+        gesture = { kind: 'marquee', start, additive: gesture.additive, scopeParentId: scopeNode, deep: gesture.deep ? layersInside() : null };
       }
       onPointerMove(e);
       return;
     }
-    case 'move': {
-      const g = gesture;
-      let dx = (e.clientX - g.startX) / cam.zoom;
-      let dy = (e.clientY - g.startY) / cam.zoom;
-      if (e.shiftKey) ({ dx, dy } = lockAxis(dx, dy));
-      // Whole pixels, so what is shown while dragging is exactly where it lands.
-      dx = Math.round(dx);
-      dy = Math.round(dy);
-      g.dx = dx;
-      g.dy = dy;
-      g.clone = e.altKey;
-      const flow = g.items.length === 1 && g.items[0]!.mode === 'flow' ? g.items[0]! : null;
-      if (flow) g.reorder = computeReorder(flow.id, g.startX + dx * cam.zoom, g.startY + dy * cam.zoom, g.clone);
-      if (g.clone) {
-        if (Object.keys(getState().transient).length) setState({ transient: {} });
-        setToolView({ clone: { ids: g.items.map((i) => i.id), dx, dy, flow: !!flow } });
-        return;
-      }
-      if (toolView.clone) setToolView({ clone: null });
-      const transient: Record<string, Record<string, string>> = {};
-      for (const item of g.items) {
-        if (item.mode === 'absolute') {
-          transient[item.id] = { left: px(item.left + dx), top: px(item.top + dy), right: 'auto', bottom: 'auto' };
-        } else {
-          transient[item.id] = { transform: `translate(${dx}px, ${dy}px)`, opacity: '0.85', pointerEvents: 'none' };
-        }
-      }
-      setState({ transient });
+    case 'move':
+      dragMove(gesture, e);
       return;
-    }
     case 'marquee': {
       const p = clientToWorld(e.clientX, e.clientY);
       const rect = normRect(gesture.start, p);
@@ -413,20 +622,41 @@ export function onPointerMove(e: PointerLike) {
       const doc = s.doc!;
       const page = doc.pages[s.pageId!]!;
       const scope = gesture.scopeParentId ? doc.nodes[gesture.scopeParentId] : doc.nodes[page.rootId];
-      const hits = (scope?.children ?? []).filter((id) => {
-        const r = worldRectOf(id);
-        return r && rectsIntersect(r, rect) && !doc.nodes[id]?.isLocked;
-      });
+      const hits = gesture.deep
+        ? gesture.deep.filter((l) => rectsIntersect(l.rect, rect)).map((l) => l.id)
+        : (scope?.children ?? []).filter((id) => {
+            const r = worldRectOf(id);
+            return r && rectsIntersect(r, rect) && !doc.nodes[id]?.isLocked;
+          });
       const selection = [...new Set([...gesture.additive, ...hits])];
       // Unchanged most moves: a new array would re-render the panels and overlays for nothing.
       if (selection.length !== s.selection.length || selection.some((id, i) => id !== s.selection[i])) setState({ selection });
       return;
     }
     case 'draw': {
-      gesture.rect = drawRect(gesture, clientToWorld(e.clientX, e.clientY), e);
-      setGesture({ draw: gesture.rect });
+      const g = gesture;
+      const p = clientToWorld(e.clientX, e.clientY);
+      // Space held: the whole shape moves along instead of growing.
+      if (modes.space) g.start = { x: g.start.x + p.x - g.last.x, y: g.start.y + p.y - g.last.y };
+      g.last = p;
+      const free = e.shiftKey || e.altKey || modes.space;
+      const at = free ? p : drawPoint(p, g.targets, e);
+      g.rect = drawRect(g, at, e);
+      setGesture({ draw: g.rect, snap: !free && snaps(e) ? edgeView(g.rect, at.x < g.start.x ? -1 : 1, at.y < g.start.y ? -1 : 1, g.targets) : NO_SNAP });
       return;
     }
+    case 'line': {
+      const g = gesture;
+      const p = clientToWorld(e.clientX, e.clientY);
+      if (modes.space) g.from = { x: g.from.x + p.x - g.last.x, y: g.from.y + p.y - g.last.y };
+      g.last = p;
+      g.to = e.shiftKey ? snapDirection(g.from, p) : modes.space ? p : drawPoint(p, g.targets, e);
+      setGesture({ line: { from: g.from, to: g.to, arrow: g.arrow } });
+      return;
+    }
+    case 'pen':
+      penMove(clientToWorld(e.clientX, e.clientY), e.shiftKey);
+      return;
     case 'pencil': {
       const p = clientToWorld(e.clientX, e.clientY);
       const last = gesture.points[gesture.points.length - 1]!;
@@ -436,28 +666,167 @@ export function onPointerMove(e: PointerLike) {
       return;
     }
     case 'resize': {
-      gesture.changed = true;
-      const box = resizeBox(gesture, e);
-      const t: Record<string, string> = { width: px(box.w), height: px(box.h) };
-      if (gesture.positioned) Object.assign(t, { left: px(box.left), top: px(box.top) });
-      setState({ transient: { [gesture.id]: t } });
+      const g = gesture;
+      const { changes, snap } = resized(g, e);
+      g.result = changes;
+      setState({ transient: Object.fromEntries(g.items.map((i) => [i.id, previewOf(i, changes.get(i.id)!)])) });
+      const only = g.items.length === 1 ? g.items[0]! : null;
+      const f = only && g.scale ? changes.get(only.id)?.factor : undefined;
+      setGesture({ snap, label: f ? `${Math.round(only!.box.width * f)} × ${Math.round(only!.box.height * f)}` : null });
+      return;
+    }
+    case 'rotate': {
+      const g = gesture;
+      const only = g.items.length === 1 ? g.items[0]! : null;
+      g.turn = turnBetween(g.center, g.start, clientToWorld(e.clientX, e.clientY), only?.angle ?? 0, e.shiftKey ? 15 : null);
+      const transient: Record<string, Record<string, string>> = {};
+      for (const i of g.items) {
+        const t = turned(g, i);
+        transient[i.id] = { rotate: t.rotate, ...(t.left !== undefined ? { left: px2(t.left), top: px2(t.top!), right: 'auto', bottom: 'auto' } : {}) };
+      }
+      setState({ transient });
+      setGesture({ label: `${Math.round(normalizeAngle((only?.angle ?? 0) + g.turn))}°` });
+      return;
+    }
+    case 'radius': {
+      const g = gesture;
+      const d = rotate({ x: (e.clientX - g.startX) / cam.zoom, y: (e.clientY - g.startY) / cam.zoom }, -g.item.angle);
+      const inX = g.corner === 0 || g.corner === 3 ? 1 : -1;
+      const inY = g.corner < 2 ? 1 : -1;
+      const most = Math.min(g.item.box.width, g.item.box.height) / 2;
+      const radius = Math.round(Math.min(most, Math.max(0, Math.min(most, g.from[g.corner]!) + (d.x * inX + d.y * inY) / 2)));
+      // Alt rounds this corner alone.
+      g.to = g.from.map((r, i) => (!e.altKey || i === g.corner ? radius : r)) as Radii;
+      const clear = Object.fromEntries(CORNERS.map((k, i) => [k, `${g.to![i]}px`]));
+      setState({ transient: { [g.item.id]: { borderRadius: formatRadii(g.to), ...clear } } });
+      setGesture({ label: `Radius ${radius}` });
       return;
     }
   }
 }
 
-/** Shift or Alt went down/up mid-gesture: redraw it as if the pointer moved. */
-export function refreshGesture(mods: { shiftKey: boolean; altKey: boolean }) {
+/** The point a shape is drawn from or to: on an edge or guide close by, else on a whole pixel. */
+function drawPoint(p: Point, targets: SnapTargets, e: PointerLike): Point {
+  const at = snaps(e) ? snapPoint(p, targets, reach()) : p;
+  return { x: at.x === p.x ? Math.round(p.x) : at.x, y: at.y === p.y ? Math.round(p.y) : at.y };
+}
+
+/** Everything on the page a marquee can pick inside frames: the layers that hold no others. */
+function layersInside(): Array<{ id: string; rect: Rect }> {
+  const doc = getState().doc!;
+  const out: Array<{ id: string; rect: Rect }> = [];
+  const walk = (id: string) => {
+    const n = doc.nodes[id];
+    if (!n || n.isLocked || !n.isVisible) return;
+    if (n.children.length) return n.children.forEach(walk);
+    const rect = worldRectOf(id);
+    if (rect) out.push({ id, rect });
+  };
+  pageRoot()?.node.children.forEach(walk);
+  return out;
+}
+
+/** One step of dragging layers: into another frame, to another place in a layout, or along what they line up with. */
+function dragMove(g: Move, e: PointerLike) {
+  const zoom = camera().zoom;
+  let dx = (e.clientX - g.startX) / zoom;
+  let dy = (e.clientY - g.startY) / zoom;
+  if (e.shiftKey) ({ dx, dy } = lockAxis(dx, dy));
+  const pointer = { x: g.startX + dx * zoom, y: g.startY + dy * zoom };
+  g.clone = e.altKey;
+
+  // The frame under the pointer takes them, unless Space is held to keep them where they are.
+  const { home } = g;
+  let to = home;
+  if (home && !modes.space) {
+    const hit = containerAt(pointer.x, pointer.y, { skip: g.skip, size: g.box, home: home.id });
+    const outer = hit && chainOf(getState().doc!, home.id).some((n) => n.parentId === hit.id);
+    // A layer in a layout only trades places while it stays inside its frame: its neighbours would take it in otherwise.
+    const within = isFlow(home.node) && !g.items.some((i) => i.placed) && hit && hit.id !== home.id && chainOf(getState().doc!, hit.id).some((n) => n.id === home.id);
+    if (hit && !within && !(outer && !g.fromInside)) to = hit;
+  }
+  const away = !!to && to.id !== home?.id;
+  g.to = away ? to : null;
+  const flows = !!to && isFlow(to.node) && (away || !g.items.some((i) => i.placed));
+
+  let snap = NO_SNAP;
+  if (flows) {
+    const slot = slotIn(to!.node, g.clone ? new Set() : g.skip, clientToWorld(pointer.x, pointer.y));
+    g.slot = slot.index;
+    setGesture({ dropLine: slot.line });
+  } else {
+    g.slot = null;
+    if (snaps(e) && g.items.some((i) => i.placed || away)) {
+      const near = to ?? pageRoot();
+      const key = `${near?.id}${g.clone}`;
+      let targets = g.targets.get(key);
+      if (!targets && near) g.targets.set(key, (targets = snapTargets(near.node, g.clone ? new Set() : g.skip)));
+      if (targets) {
+        const axes = e.shiftKey ? { x: dx !== 0, y: dy !== 0 } : { x: true, y: true };
+        const by = snapMove(moveBox(g.box, dx, dy), targets, reach(), axes);
+        dx += by.dx;
+        dy += by.dy;
+        snap = snapView(moveBox(g.box, Math.round(dx), Math.round(dy)), targets, axes);
+      }
+    }
+  }
+  // Whole pixels, so what is shown while dragging is exactly where it lands.
+  g.dx = Math.round(dx);
+  g.dy = Math.round(dy);
+  setGesture({ snap, dropTarget: away && to!.node.component !== 'PageRoot' ? to!.id : null, ...(flows ? {} : { dropLine: null }) });
+
+  const ids = g.items.map((i) => i.id);
+  const { transient } = getState();
+  if (g.clone || away) {
+    // Hidden where they are (their frame may clip them), shown under the pointer.
+    const hidden = !g.clone;
+    if (hidden !== (transient[ids[0]!]?.visibility === 'hidden') || (!hidden && Object.keys(transient).length)) {
+      setState({ transient: hidden ? Object.fromEntries(ids.map((id) => [id, { visibility: 'hidden' }])) : {} });
+    }
+    setToolView({ clone: { ids, dx: g.dx, dy: g.dy, flow: flows, move: hidden } });
+    return;
+  }
+  if (toolView.clone) setToolView({ clone: null });
+  setState({
+    transient: Object.fromEntries(
+      g.items.map((i): [string, Record<string, string>] => [
+        i.id,
+        i.placed
+          ? { left: px(i.left + g.dx), top: px(i.top + g.dy), right: 'auto', bottom: 'auto' }
+          : { transform: `translate(${g.dx}px, ${g.dy}px)`, opacity: '0.85', pointerEvents: 'none' },
+      ])
+    ),
+  });
+}
+
+/** A modifier went down/up mid-gesture: redraw it as if the pointer moved. */
+export function refreshGesture(mods: { shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }) {
   if (!gesture || !lastPointer) return;
-  if (gesture.kind !== 'move' && gesture.kind !== 'resize' && gesture.kind !== 'draw') return;
-  if (gesture.kind === 'resize' && !gesture.changed) return;
-  onPointerMove({ ...lastPointer, ...mods });
+  switch (gesture.kind) {
+    case 'move':
+    case 'draw':
+    case 'line':
+      break;
+    case 'resize':
+      if (!gesture.result) return;
+      break;
+    case 'radius':
+      if (!gesture.to) return;
+      break;
+    case 'rotate':
+      if (!gesture.turn) return;
+      break;
+    default:
+      return;
+  }
+  onPointerMove({ clientX: lastPointer.clientX, clientY: lastPointer.clientY, shiftKey: mods.shiftKey, altKey: mods.altKey, ctrlKey: mods.ctrlKey, metaKey: mods.metaKey });
 }
 
 export function onPointerUp(e: PointerEvent) {
   const g = gesture;
   gesture = null;
   if (!g) return;
+  setGesture({ snap: NO_SNAP, label: null, dropTarget: null });
   const s = getState();
   switch (g.kind) {
     case 'pan':
@@ -479,26 +848,35 @@ export function onPointerUp(e: PointerEvent) {
       return;
     case 'draw':
       setGesture({ draw: null });
-      void commitDraw(g, g.rect ?? drawRect(g, clientToWorld(e.clientX, e.clientY), e));
+      void commitDraw(g);
+      return;
+    case 'line':
+      setGesture({ line: null });
+      void commitLine(g);
+      return;
+    case 'pen':
+      penUp();
       return;
     case 'pencil':
       setGesture({ pencil: null });
       void commitPencil(g);
       return;
-    case 'resize': {
-      if (!g.changed) return;
-      const box = resizeBox(g, e);
-      const styles: StyleInput = { width: px(box.w), height: px(box.h) };
-      if (g.positioned) Object.assign(styles, { left: px(box.left), top: px(box.top) });
-      void command({ type: 'updateStyles', updates: [{ nodeIds: [g.id], styles }] }).finally(() => setState({ transient: {} }));
+    case 'resize':
+      commitResize(g);
       return;
-    }
+    case 'rotate':
+      commitRotate(g);
+      return;
+    case 'radius':
+      commitRadius(g);
+      return;
   }
 }
 
 export function onDoubleClick(e: MouseEvent) {
   const s = getState();
-  if (!s.doc || s.tool !== 'select' || modes.zoom) return;
+  if (penActive()) return void finishPen();
+  if (!s.doc || !picksLayers(s.tool) || modes.zoom) return;
   const target = drillTarget(e.clientX, e.clientY);
   if (!target) return;
   const node = s.doc.nodes[target];
@@ -602,7 +980,8 @@ export function cancelGesture() {
   if (gesture.kind === 'pan') setModes({ panning: false });
   gesture = null;
   zoomEndPending = false;
-  setGesture({ marquee: null, draw: null, pencil: null, dropLine: null });
+  penUp();
+  setGesture(NO_GESTURE);
   setToolView({ zoomRect: null, clone: null });
   setState({ transient: {} });
 }
@@ -637,99 +1016,75 @@ function scopeParentFor(clientX: number, clientY: number): string | null {
 function startMove(press: Extract<Gesture, { kind: 'press' }>) {
   const s = getState();
   const doc = s.doc!;
-  const ids = s.selection.filter((id) => doc.nodes[id] && !doc.nodes[id]!.isLocked);
-  const items: MoveItem[] = [];
-  for (const id of ids) {
-    const node = doc.nodes[id]!;
-    const parent = node.parentId ? doc.nodes[node.parentId] : undefined;
-    const kind = parentKindOf(parent);
-    const el = elementFor(id) as HTMLElement | null;
-    if (!el) continue;
-    const absolute = kind === 'root' || kind === 'freeform' || node.styles.position === 'absolute' || node.styles.position === 'fixed';
-    items.push({ id, left: el.offsetLeft, top: el.offsetTop, mode: absolute ? 'absolute' : 'flow' });
+  const nodes = s.selection.map((id) => doc.nodes[id]).filter((n): n is NodeRecord => !!n && !n.isLocked);
+  let items = nodes.flatMap((n): MoveItem[] => {
+    const box = layoutBox(n.id);
+    return box ? [{ id: n.id, left: box.x, top: box.y, placed: isPlaced(n) }] : [];
+  });
+  let home = commonParent(nodes);
+  // Layers in a layout go together only when they share it; next to placed ones they stay.
+  const flow = items.filter((i) => !i.placed);
+  if (flow.length && (flow.length < items.length || !home)) {
+    items = flow.length < items.length ? items.filter((i) => i.placed) : flow.filter((i) => i.id === press.targetId);
+    home = commonParent(items.map((i) => doc.nodes[i.id]!));
   }
-  if (!items.length) {
+  if (home) items.sort((a, b) => home!.node.children.indexOf(a.id) - home!.node.children.indexOf(b.id));
+  const box = unionRects(items.map((i) => worldRectOf(i.id)).filter((r): r is Rect => !!r));
+  if (!items.length || !box) {
     gesture = null;
     return;
   }
-  // Flow children only reorder one at a time.
-  const flow = items.filter((i) => i.mode === 'flow');
   gesture = {
     kind: 'move',
     startX: press.startX,
     startY: press.startY,
-    items: flow.length && items.length > 1 ? items.filter((i) => i.mode === 'absolute') : items,
-    reorder: null,
+    items,
+    skip: new Set(items.map((i) => i.id)),
+    home,
+    fromInside: !home || home.node.component === 'PageRoot' || hitStack(press.startX, press.startY).includes(home.id),
+    box,
+    to: null,
+    slot: null,
     clone: false,
     dx: 0,
     dy: 0,
+    targets: new Map(),
   };
 }
 
-/**
- * Where a dragged flow child lands among its siblings. A move counts the siblings without the
- * node (how moveNode inserts); a copy counts all children (the original stays).
- */
-function computeReorder(id: string, clientX: number, clientY: number, copy: boolean): Slot | null {
-  const s = getState();
-  const doc = s.doc!;
-  const node = doc.nodes[id];
-  const parent = node?.parentId ? doc.nodes[node.parentId] : undefined;
-  if (!node || !parent) return null;
-  const parentEl = elementFor(parent.id) as HTMLElement | null;
-  if (!parentEl) return null;
-  const style = getComputedStyle(parentEl);
-  const horizontal = style.display.includes('flex') && style.flexDirection.startsWith('row');
-  const order = copy ? parent.children : parent.children.filter((c) => c !== id);
-  const pointer = clientToWorld(clientX, clientY);
-  let index = order.length;
-  let before: string | null = null;
-  let last: string | null = null;
-  for (let i = 0; i < order.length; i++) {
-    const r = doc.nodes[order[i]!]?.isVisible === false ? null : worldRectOf(order[i]!);
-    if (!r) continue;
-    const mid = horizontal ? r.x + r.width / 2 : r.y + r.height / 2;
-    if ((horizontal ? pointer.x : pointer.y) < mid) {
-      index = i;
-      before = order[i]!;
-      break;
-    }
-    last = order[i]!;
-  }
-  // Drop indicator line.
-  const ref = before ?? last;
-  const r = ref ? worldRectOf(ref) : worldRectOf(parent.id);
-  if (r) {
-    if (horizontal) {
-      const x = before ? r.x : r.x + r.width;
-      setGesture({ dropLine: { x1: x, y1: r.y, x2: x, y2: r.y + r.height } });
-    } else {
-      const y = before ? r.y : r.y + r.height;
-      setGesture({ dropLine: { x1: r.x, y1: y, x2: r.x + r.width, y2: y } });
-    }
-  }
-  return { id, parentId: parent.id, index };
-}
-
-async function commitMove(g: Extract<Gesture, { kind: 'move' }>) {
+async function commitMove(g: Move) {
   setGesture({ dropLine: null });
-  const absolute = g.items.filter((i) => i.mode === 'absolute');
+  const nodes = getState().doc?.nodes;
+  const ids = g.items.map((i) => i.id);
   try {
-    if (absolute.length && (g.dx || g.dy)) {
+    if (!nodes) return;
+    if (g.to) {
+      const to = nodes[g.to.id];
+      if (!to) return;
+      const styles = new Map(ids.map((id) => [id, dropStyles(nodes[id]!, to, { x: g.dx, y: g.dy })]));
+      const moves = blockMoves(to.children, ids, to.id, g.slot ?? to.children.length).map((m) => ({ ...m, styles: styles.get(m.nodeId) }));
+      await command({ type: 'move', moves });
+      await rendered(ids);
+      return;
+    }
+    if (g.slot !== null) {
+      const parent = nodes[g.home!.id];
+      const moves = parent ? blockMoves(parent.children, ids, parent.id, g.slot) : [];
+      if (moves.length) await command({ type: 'move', moves });
+      return;
+    }
+    const placed = g.items.filter((i) => i.placed);
+    if (placed.length && (g.dx || g.dy)) {
       await command({
         type: 'updateStyles',
-        updates: absolute.map((i) => ({
+        updates: placed.map((i) => ({
           nodeIds: [i.id],
           styles: { left: px(i.left + g.dx), top: px(i.top + g.dy), right: null, bottom: null } as StyleInput,
         })),
       });
     }
-    if (g.reorder) {
-      const { id, parentId, index } = g.reorder;
-      const current = getState().doc?.nodes[parentId]?.children.indexOf(id);
-      if (current !== index) await command({ type: 'move', moves: [{ nodeId: id, parentId, index }] });
-    }
   } finally {
+    setToolView({ clone: null });
     setState({ transient: {} });
   }
 }
@@ -744,18 +1099,26 @@ function rendered(ids: string[]): Promise<void> {
 }
 
 /** Alt-drop: one duplicate command places every copy where it was dropped (a single undo step). */
-async function commitClone(g: Extract<Gesture, { kind: 'move' }>) {
+async function commitClone(g: Move) {
   setGesture({ dropLine: null });
-  const place: Record<string, { index?: number; styles?: StyleInput }> = {};
-  for (const i of g.items) {
-    if (i.mode === 'absolute') place[i.id] = { styles: { left: px(i.left + g.dx), top: px(i.top + g.dy), right: null, bottom: null } };
-    else if (g.reorder?.id === i.id) place[i.id] = { index: g.reorder.index };
-  }
+  const nodes = getState().doc?.nodes;
+  const ids = g.items.map((i) => i.id);
+  const to = g.to ? nodes?.[g.to.id] : undefined;
+  const copies: Record<string, { parentId?: string; index?: number; styles?: StyleInput }> = {};
+  g.items.forEach((i, k) => {
+    const at = g.slot === null ? {} : { index: g.slot + k };
+    if (to) copies[i.id] = { parentId: to.id, ...at, styles: dropStyles(nodes![i.id]!, to, { x: g.dx, y: g.dy }) };
+    else if (i.placed) copies[i.id] = { styles: { left: px(i.left + g.dx), top: px(i.top + g.dy), right: null, bottom: null } };
+    else copies[i.id] = at;
+  });
   try {
-    const result = await command<{ ids: string[] }>({ type: 'duplicate', nodeIds: g.items.map((i) => i.id), place });
-    const ids = result.ids ?? [];
-    await rendered(ids);
-    if (ids.length) setState({ selection: ids });
+    const result = await command<{ ids: string[] }>({ type: 'duplicate', nodeIds: ids, place: copies });
+    const made = result.ids ?? [];
+    await rendered(made);
+    if (made.length) {
+      rememberCopies(ids, made);
+      setState({ selection: made });
+    }
   } finally {
     setToolView({ clone: null });
   }
@@ -765,17 +1128,29 @@ const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   frame: { w: 400, h: 300 },
   rectangle: { w: 100, h: 100 },
   ellipse: { w: 100, h: 100 },
+  polygon: { w: 100, h: 87 },
+  star: { w: 100, h: 95 },
   text: { w: 0, h: 0 },
 };
 
-async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>, drawn: Rect) {
-  let rect = drawn;
+/** Inner points of a five-pointed star, as Figma draws it. */
+const STAR_INSET = 0.382;
+
+async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
+  let rect = g.rect ?? { x: g.start.x, y: g.start.y, width: 0, height: 0 };
   const clicked = rect.width < 3 && rect.height < 3;
   const def = DEFAULT_SIZE[g.tool]!;
   if (clicked) rect = { x: g.start.x, y: g.start.y, width: def.w, height: def.h };
 
   const container = g.container.node;
   const isRoot = container.component === 'PageRoot';
+  if (g.tool === 'polygon' || g.tool === 'star') {
+    const box = { x: rect.x, y: rect.y, width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
+    const svg = g.tool === 'star' ? polygonSvg(box.width, box.height, 5, STAR_INSET) : polygonSvg(box.width, box.height, 3);
+    await placeDrawing(g.container, { svg, box }, g.tool === 'star' ? 'Star' : 'Polygon');
+    setState({ tool: 'select' });
+    return;
+  }
   const freeform = isRoot || container.styles.display === FREEFORM_DISPLAY;
   const origin = containerOrigin(container);
   const local = { x: rect.x - origin.x, y: rect.y - origin.y };
@@ -828,6 +1203,13 @@ async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>, drawn: Rect) {
   setState({ selection: [id], tool: 'select', editingTextId: g.tool === 'text' ? id : null });
 }
 
+async function commitLine(g: Extract<Gesture, { kind: 'line' }>) {
+  const clicked = Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) * camera().zoom < DRAG_THRESHOLD;
+  const to = clicked ? { x: g.from.x + 100, y: g.from.y } : g.to;
+  await placeDrawing(g.container, lineDrawing(g.from, to, { arrow: g.arrow }), g.arrow ? 'Arrow' : 'Line');
+  setState({ tool: 'select' });
+}
+
 /** Smooth a polyline into an SVG path using quadratic curves through midpoints. */
 function smoothPath(points: Point[]): string {
   if (points.length < 2) {
@@ -862,15 +1244,5 @@ async function commitPencil(g: Extract<Gesture, { kind: 'pencil' }>) {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(w)}" height="${Math.round(h)}" viewBox="0 0 ${Math.round(w * 100) / 100} ${Math.round(h * 100) / 100}" fill="none">` +
     `<path d="${d}" stroke="${pencilStyle.color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const container = g.container.node;
-  const freeform = container.component === 'PageRoot' || container.styles.display === FREEFORM_DISPLAY;
-  const origin = containerOrigin(container);
-  const styles: Record<string, string> = { width: px(w), height: px(h) };
-  if (freeform) Object.assign(styles, { left: px(x0 - origin.x), top: px(y0 - origin.y) });
-  const result = await command<{ ids: string[] }>({
-    type: 'createNodes',
-    parentId: g.container.id,
-    nodes: [{ component: 'SVG', label: 'Drawing', svg, styles }],
-  });
-  if (result.ids[0]) setState({ selection: [result.ids[0]] });
+  await placeDrawing(g.container, { svg, box: { x: x0, y: y0, width: w, height: h } }, 'Drawing');
 }

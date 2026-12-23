@@ -4,7 +4,9 @@ import { Canvas } from './canvas/Canvas.tsx';
 import { TopBar } from './TopBar.tsx';
 import { LeftPanel } from './panels/LeftPanel.tsx';
 import { RightPanel } from './panels/RightPanel.tsx';
-import { useShortcuts } from './shortcuts.ts';
+import { displayName } from '@openpaper/core';
+import { bindingLabel } from './hotkeys.ts';
+import { MAC, useShortcuts } from './shortcuts.ts';
 import { useClipboard } from './clipboard.ts';
 import { ExportDialog } from './panels/ExportDialog.tsx';
 import { AgentDock } from './AgentDock.tsx';
@@ -15,6 +17,15 @@ import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { VersionBanner } from './VersionBanner.tsx';
 import { FileLoader } from './FileLoader.tsx';
 import { refreshVcs } from '../sync/session.ts';
+import { ContextMenu } from './ContextMenu.tsx';
+import { FindPanel } from './FindPanel.tsx';
+import { LayerDialogs } from './LayerDialogs.tsx';
+import { Present } from './Present.tsx';
+import { QuickActions } from './QuickActions.tsx';
+import { stopPresenting } from './present-actions.ts';
+import { toggleFocus } from './view-actions.ts';
+import { getView, resetView, setView, useView } from './view-prefs.ts';
+import '../styles/tools.css';
 
 function AgentOpenedBanner() {
   const opened = useEditor((s) => s.agentOpened);
@@ -42,6 +53,21 @@ function AgentOpenedBanner() {
   );
 }
 
+/** Says why most of the design is gone, with the way back. */
+function FocusNote() {
+  const focus = useView((v) => v.focus);
+  const name = useEditor((s) => (focus?.length === 1 && s.doc?.nodes[focus[0]!] ? displayName(s.doc.nodes[focus[0]!]!) : null));
+  if (!focus) return null;
+  return (
+    <div className="op-focus-note" role="status" data-op-overlay-ui>
+      <span className="op-truncate">Focused on {name ?? `${focus.length} layers`}</span>
+      <button className="op-btn compact" title={bindingLabel('Alt+F', MAC)} onClick={toggleFocus}>
+        Show all
+      </button>
+    </div>
+  );
+}
+
 export function EditorView() {
   // Only what the shell needs: selecting the document itself would re-render every panel on each patch.
   const docId = useEditor((s) => s.doc?.id);
@@ -52,6 +78,17 @@ export function EditorView() {
   const viewClass = useEditor((s) => `${s.uiHidden ? ' op-ui-hidden' : ''}${s.panelsCollapsed ? ' op-panels-collapsed' : ''}${s.preview ? ' op-readonly' : ''}`);
   useShortcuts();
   useClipboard();
+
+  const pageId = useEditor((s) => s.pageId);
+  // Another page: what was picked out of this one means nothing there.
+  useEffect(
+    () => () => {
+      stopPresenting();
+      if (getView().focus || getView().guide) setView({ focus: null, guide: null });
+    },
+    [pageId]
+  );
+  useEffect(() => resetView, [docId]);
 
   // Animated shaders resume where they were when the file is opened again.
   useEffect(() => {
@@ -101,6 +138,8 @@ export function EditorView() {
               <AgentOpenedBanner />
               <VersionBanner />
               <ShaderPicker />
+              <FindPanel />
+              <FocusNote />
               {/* The agent works on the current version, not an older one on screen. */}
               {!previewing && <AgentDock />}
             </div>
@@ -109,6 +148,10 @@ export function EditorView() {
           {showExport && <ExportDialog />}
           <FigmaTokenDialog />
           <ShortcutsDialog />
+          <LayerDialogs />
+          <QuickActions />
+          <ContextMenu />
+          <Present />
         </div>
       ) : null}
       {/* Over the editor while a file opens; in the same place either way, so the mark never restarts. */}

@@ -6,9 +6,11 @@ import { NodeView } from './NodeView.tsx';
 import { Overlay } from './Overlay.tsx';
 import { TextEditor } from './TextEditor.tsx';
 import { DragGhost } from './DragGhost.tsx';
+import { GridOverlay } from './GridOverlay.tsx';
 import { MeasureOverlay } from './MeasureOverlay.tsx';
+import { Rulers } from './Rulers.tsx';
 import { ZoomOverlay } from './ZoomOverlay.tsx';
-import { rectsIntersect, setViewportElement, unionRects, watchLayout, worldRectOf, viewportRect } from './geometry.ts';
+import { clientToWorld, pickTarget, rectsIntersect, setViewportElement, unionRects, watchLayout, worldRectOf, viewportRect } from './geometry.ts';
 import {
   cancelGesture,
   fitRect,
@@ -26,16 +28,37 @@ import {
 import { cameraForViewport, nextZoomLevel, visibleWorld } from './canvas-math.ts';
 import { useDocumentFonts } from './fonts.ts';
 import { restartAnimations } from './motion.ts';
+import { getView, setView, useView } from '../view-prefs.ts';
 
 /** Paused (Alt+P): the design's CSS animations are taken off; playing again starts them over. */
 const STILL_CSS = '[data-op-world][data-op-still] [data-op-id],[data-op-world][data-op-still] [data-op-id] *{animation:none!important}';
 
+/** Outlines (Shift+O): layers without their paint, in lines one screen px wide (--op-line). */
+const LINE = '#777';
+const OUTLINE_CSS = `[data-op-world][data-op-outlines] :is([data-op-id],[data-op-id] *){background:none!important;box-shadow:none!important;border-color:transparent!important;color:transparent!important;text-shadow:none!important;-webkit-text-stroke:var(--op-line) ${LINE}!important;filter:none!important;backdrop-filter:none!important;mask:none!important;opacity:1!important}
+[data-op-world][data-op-outlines] [data-op-id]:not(svg){outline:var(--op-line) solid ${LINE}!important;outline-offset:calc(var(--op-line) * -1)}
+[data-op-world][data-op-outlines] :is(img,video)[data-op-id]{object-position:-99999px 0!important}
+[data-op-world][data-op-outlines] [data-op-id] :is(canvas,iframe){visibility:hidden!important}
+[data-op-world][data-op-outlines] svg[data-op-id] *{fill:none!important;stroke:${LINE}!important;stroke-width:var(--op-line)!important;vector-effect:non-scaling-stroke}`;
+
+/** Only these layers show (focus mode, presenting). A layer may sit in a hidden frame: visibility allows that. */
+function onlyCss(ids: readonly string[]): string {
+  const shown = ids.map((id) => `[data-op-id="${CSS.escape(id)}"]`).join(',');
+  return `[data-op-world] [data-op-id]:not(:is(${shown}),:is(${shown}) *){visibility:hidden!important}\n[data-op-world] :is(${shown}){visibility:visible}`;
+}
+
 const CURSORS: Record<string, string> = {
   select: 'default',
   hand: 'grab',
+  scale: 'default',
   frame: 'crosshair',
   rectangle: 'crosshair',
   ellipse: 'crosshair',
+  line: 'crosshair',
+  arrow: 'crosshair',
+  polygon: 'crosshair',
+  star: 'crosshair',
+  pen: 'crosshair',
   text: 'text',
   pencil: 'crosshair',
   comment: 'crosshair',
@@ -110,6 +133,10 @@ export function Canvas() {
   const sheet = useMemo(() => `${BASE_CSS}\n${STILL_CSS}\n${keyframesCss(keyframes ?? [])}`, [keyframes]);
   const paused = useEditor((s) => s.animationsPaused);
   const epoch = useEditor((s) => s.animationEpoch);
+  const outlines = useView((v) => v.outlines);
+  const focus = useView((v) => v.focus);
+  const presented = useView((v) => (v.present ? v.present.ids[v.present.index] : undefined));
+  const only = useMemo(() => (presented ? onlyCss([presented]) : focus?.length ? onlyCss(focus) : ''), [presented, focus]);
   useDocumentFonts();
 
   // Replay: every CSS and SVG animation on the page starts over.
@@ -180,7 +207,8 @@ export function Canvas() {
 
   // Panning reports the viewport a few times a second, not every frame.
   useEffect(() => {
-    pushView(250);
+    // The view of a presentation isn't one to come back to.
+    if (!getView().present) pushView(250);
   }, [cam]);
 
   const view = cam ?? { x: 0, y: 0, zoom: 1 };
@@ -190,6 +218,7 @@ export function Canvas() {
     top: 0,
     transformOrigin: '0 0',
     transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+    ...(outlines ? { '--op-line': `${1 / view.zoom}px` } : {}),
     ...vars,
   } as CSSProperties;
   const cursor = modes.panning
@@ -209,7 +238,7 @@ export function Canvas() {
       style={{
         position: 'relative',
         overflow: 'hidden',
-        background: canvasColor || 'var(--op-canvas)',
+        background: presented ? '#111' : canvasColor || 'var(--op-canvas)',
         cursor,
         touchAction: 'none',
         userSelect: 'none',
@@ -223,17 +252,34 @@ export function Canvas() {
         if ((e.target as HTMLElement).closest('[data-op-overlay-ui]')) return;
         onDoubleClick(e.nativeEvent);
       }}
-      onContextMenu={(e) => e.preventDefault()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (presented || gestureKind() || (e.target as HTMLElement).closest('[data-op-overlay-ui]')) return;
+        const s = getState();
+        if (s.editingTextId) return;
+        const target = pickTarget(e.clientX, e.clientY, e.ctrlKey || e.metaKey);
+        if (!target) setState({ selection: [] });
+        else if (!s.selection.includes(target)) setState({ selection: [target] });
+        setView({ menu: { x: e.clientX, y: e.clientY, world: clientToWorld(e.clientX, e.clientY) } });
+      }}
     >
       <style>{sheet}</style>
-      <div ref={world} data-op-world data-op-still={paused ? '' : undefined} style={worldStyle}>
+      {outlines && <style>{OUTLINE_CSS}</style>}
+      {only && <style>{only}</style>}
+      <div ref={world} data-op-world data-op-still={paused ? '' : undefined} data-op-outlines={outlines ? '' : undefined} style={worldStyle}>
         {rootChildren?.map((id) => <NodeView key={id} id={id} />)}
         <DragGhost />
         <TextEditor />
       </div>
-      <Overlay />
-      <MeasureOverlay />
-      <ZoomOverlay />
+      {!presented && (
+        <>
+          <GridOverlay />
+          <Overlay />
+          <MeasureOverlay />
+          <ZoomOverlay />
+          <Rulers />
+        </>
+      )}
     </div>
   );
 }

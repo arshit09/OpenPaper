@@ -157,6 +157,27 @@ export function worldRectOf(id: string): Rect | null {
   return { x: tl.x, y: tl.y, width: r.width / cam.zoom, height: r.height / cam.zoom };
 }
 
+/**
+ * A layer's box as laid out, before it is turned or flipped: left/top in its parent and its size. Vector
+ * layers have no offsetLeft/offsetWidth, so theirs is read from their computed style.
+ */
+export function layoutBox(id: string): Rect | null {
+  const el = elementFor(id);
+  if (!el) return null;
+  if (el instanceof HTMLElement) return { x: el.offsetLeft, y: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+  const css = getComputedStyle(el);
+  const n = (v: string) => parseFloat(v) || 0;
+  return { x: n(css.left), y: n(css.top), width: n(css.width), height: n(css.height) };
+}
+
+/** A frame's content area (padding box) in world coordinates: where left/top of its children count from. */
+export function paddingBox(id: string): Rect | null {
+  const el = elementFor(id) as HTMLElement | null;
+  const r = worldRectOf(id);
+  if (!el || !r) return null;
+  return { x: r.x + el.clientLeft, y: r.y + el.clientTop, width: el.clientWidth || r.width, height: el.clientHeight || r.height };
+}
+
 /** Viewport-relative screen rect of a node. */
 export function screenRectOf(id: string): Rect | null {
   const el = elementFor(id);
