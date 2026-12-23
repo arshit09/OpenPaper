@@ -1,7 +1,8 @@
 /** Editor operations behind keyboard shortcuts. Every document change is an editor command. */
-import { FREEFORM_DISPLAY, parentKindOf, pxValue, type NodeRecord, type StyleInput } from '@openpaper/core';
-import { camera, getState, setCamera, setState, showPage } from '../state/store.ts';
-import { client, command } from '../sync/session.ts';
+import { displayName, FREEFORM_DISPLAY, parentKindOf, pxValue, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { camera, getState, isReadOnly, setCamera, setState, showPage } from '../state/store.ts';
+import { client, command, refuseReadOnly } from '../sync/session.ts';
+import { askText } from '../ui/AskDialog.tsx';
 import { chainOf, elementFor, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { fitRect } from './canvas/interactions.ts';
 import { fitCamera, inferFlex, opacityFromDigits, readingOrder } from './canvas/canvas-math.ts';
@@ -784,8 +785,15 @@ export function placeImage() {
 export function rename() {
   const node = selectedNodes()[0];
   if (!node || getState().selection.length !== 1) return;
-  const name = prompt('Rename layer', node.label);
-  if (name?.trim() && name !== node.label) void command({ type: 'rename', nodeId: node.id, name: name.trim() });
+  void renameNode(node, 'Rename layer');
+}
+
+/** Ask for a layer's or artboard's new name, then rename it. */
+export async function renameNode(node: NodeRecord, title: string) {
+  if (isReadOnly()) return void refuseReadOnly();
+  const current = displayName(node);
+  const name = await askText({ title, label: 'Name', value: current, submit: 'Rename' });
+  if (name && name !== current) void command({ type: 'rename', nodeId: node.id, name }).catch(() => {});
 }
 
 export function duplicateSelection() {

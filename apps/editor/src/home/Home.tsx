@@ -3,6 +3,7 @@ import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow
 import type { ResourceInfo, SiteInfo } from '@openpaper/core';
 import { useEditor, setState, toast } from '../state/store.ts';
 import { client, loadHarnesses, refreshResources } from '../sync/session.ts';
+import { askText } from '../ui/AskDialog.tsx';
 import { AgentMark, Logo } from '../ui/Logo.tsx';
 import { SiteDialog } from '../site/SiteDialog.tsx';
 
@@ -81,13 +82,13 @@ export function Home() {
   }
 
   async function createFolder() {
-    const name = prompt('Folder name', 'New folder');
+    const name = await askText({ title: 'New folder', label: 'Folder name', value: 'New folder', submit: 'Create' });
     if (!name) return;
     await client.request('folder.create', { name, parentId: folderId }).catch(report);
   }
 
   async function rename(r: ResourceInfo) {
-    const name = prompt(`Rename ${r.type}`, r.name);
+    const name = await askText({ title: `Rename ${r.type}`, label: 'Name', value: r.name, submit: 'Rename' });
     if (!name || name === r.name) return;
     await client.request('resource.rename', { resourceId: r.id, name }).catch(report);
   }

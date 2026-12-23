@@ -36,6 +36,15 @@ export interface Toast {
   text: string;
 }
 
+/** A question answered with a short text (ui/AskDialog.tsx): the field starts with `value`, selected. */
+export interface TextQuestion {
+  title: string;
+  label: string;
+  value: string;
+  /** The button that answers it. */
+  submit: string;
+}
+
 /** An older version of the open file, shown read-only in place of the live one. */
 export interface VersionPreview {
   commit: VcsCommit;
@@ -73,6 +82,8 @@ export interface EditorState {
   /** Settings, where agents are connected and disconnected. */
   showSettings: boolean;
   showExport: boolean;
+  /** The question on screen, waiting for its answer (null: cancelled). */
+  asking: (TextQuestion & { id: number; answer: (text: string | null) => void }) | null;
   toasts: Toast[];
   focusedThreadId: string | null;
   /** An agent opened another file; the editor offers to switch to it. */
@@ -149,6 +160,7 @@ export const useEditor = create<EditorState>(() => ({
   rightTab: 'design',
   showSettings: false,
   showExport: false,
+  asking: null,
   toasts: [],
   focusedThreadId: null,
   agentOpened: null,

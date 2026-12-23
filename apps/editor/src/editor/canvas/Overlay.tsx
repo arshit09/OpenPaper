@@ -6,7 +6,7 @@ import { layoutAnimating, screenRectOf, subscribeLayout, worldToScreen, type Rec
 import { getGestureView, pressNode, startResize, subscribeGesture, type ResizeHandle } from './interactions.ts';
 import { LiveCursors, LiveLayer } from './LiveLayer.tsx';
 import { SelectionPrompt } from './SelectionPrompt.tsx';
-import { command } from '../../sync/session.ts';
+import { renameNode } from '../actions.ts';
 
 const HANDLES: ResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 const HANDLE_CURSOR: Record<ResizeHandle, string> = {
@@ -168,8 +168,7 @@ export const Overlay = memo(function Overlay() {
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                const name = prompt('Rename artboard', displayName(node));
-                if (name) void command({ type: 'rename', nodeId: id, name });
+                void renameNode(node, 'Rename artboard');
               }}
               style={{
                 flex: '0 1 auto',
