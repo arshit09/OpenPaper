@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 
 /**
- * Project folders for live sites: the OS folder picker, a quick look at what a folder holds,
+ * Project folders for live sites: the OS folder (and file) picker, a quick look at what a folder holds,
  * and a best-effort guess at which folder a running dev server was started from.
  */
 
@@ -70,7 +70,7 @@ async function powershell(script: string, timeoutMs: number, env?: NodeJS.Proces
 
 const fromBase64 = (text: string) => Buffer.from(text.trim(), 'base64').toString('utf8');
 
-// --- Folder picker ---------------------------------------------------------
+// --- Folder and file pickers ------------------------------------------------
 
 // A hidden TopMost owner keeps the dialog in front of the browser even though the server isn't the
 // foreground app. pwsh 7 (.NET) shows the modern Explorer-style dialog; Windows PowerShell the old tree.
@@ -88,22 +88,30 @@ $owner.Size = New-Object System.Drawing.Size(1, 1)
 $owner.Opacity = 0
 $owner.Show()
 $owner.Activate()
-$dialog = New-Object System.Windows.Forms.FolderBrowserDialog
-$dialog.Description = $env:OPENPAPER_PICK_TITLE
-$dialog.ShowNewFolderButton = $true
-if ($dialog | Get-Member -Name UseDescriptionForTitle) { $dialog.UseDescriptionForTitle = $true }
-$initial = $env:OPENPAPER_PICK_INITIAL
-if ($initial -and (Test-Path -LiteralPath $initial -PathType Container)) {
-  if ($dialog | Get-Member -Name InitialDirectory) { $dialog.InitialDirectory = $initial } else { $dialog.SelectedPath = $initial }
+if ($env:OPENPAPER_PICK_FILTER) {
+  $dialog = New-Object System.Windows.Forms.OpenFileDialog
+  $dialog.Title = $env:OPENPAPER_PICK_TITLE
+  $dialog.Filter = $env:OPENPAPER_PICK_FILTER
+} else {
+  $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+  $dialog.Description = $env:OPENPAPER_PICK_TITLE
+  $dialog.ShowNewFolderButton = $true
+  if ($dialog | Get-Member -Name UseDescriptionForTitle) { $dialog.UseDescriptionForTitle = $true }
+  $initial = $env:OPENPAPER_PICK_INITIAL
+  if ($initial -and (Test-Path -LiteralPath $initial -PathType Container)) {
+    if ($dialog | Get-Member -Name InitialDirectory) { $dialog.InitialDirectory = $initial } else { $dialog.SelectedPath = $initial }
+  }
 }
 $result = $dialog.ShowDialog($owner)
 $owner.Close()
-if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $dialog.SelectedPath) {
-  [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($dialog.SelectedPath)))
+$picked = if ($env:OPENPAPER_PICK_FILTER) { $dialog.FileName } else { $dialog.SelectedPath }
+if ($result -eq [System.Windows.Forms.DialogResult]::OK -and $picked) {
+  [Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($picked)))
 }
 `;
 
 let picking: Promise<string | null> | null = null;
+let pickingFile: Promise<string | null> | null = null;
 
 /**
  * Open the OS folder dialog. Resolves the chosen absolute path, or null if the user cancelled.
@@ -115,12 +123,32 @@ export function pickFolder(options: { title?: string; initial?: string } = {}): 
   return picking;
 }
 
-async function openPicker(title: string, initial: string | undefined): Promise<string | null> {
+interface FileKind {
+  /** What the files are, as the dialog's filter names them. */
+  kind: string;
+  /** With their dots: `.md`. */
+  extensions: readonly string[];
+}
+
+/** Open the OS file dialog for files of some kinds. Works like {@link pickFolder}. */
+export function pickFile({ title, ...files }: FileKind & { title: string }): Promise<string | null> {
+  pickingFile ??= openPicker(title, undefined, files).finally(() => (pickingFile = null));
+  return pickingFile;
+}
+
+/** The folder dialog or, with `files`, the file dialog. */
+async function openPicker(title: string, initial: string | undefined, files?: FileKind): Promise<string | null> {
   const start = initial && isAbsolute(initial) ? initial : undefined;
+  const what = files ? 'file' : 'folder';
+  const patterns = files?.extensions.map((e) => `*${e}`) ?? [];
   if (process.platform === 'win32') {
-    const out = await powershell(WINDOWS_PICKER, PICK_TIMEOUT_MS, { OPENPAPER_PICK_TITLE: title, OPENPAPER_PICK_INITIAL: start ?? '' });
+    const out = await powershell(WINDOWS_PICKER, PICK_TIMEOUT_MS, {
+      OPENPAPER_PICK_TITLE: title,
+      OPENPAPER_PICK_INITIAL: start ?? '',
+      OPENPAPER_PICK_FILTER: files ? `${files.kind} (${patterns.join(', ')})|${patterns.join(';')}` : '',
+    });
     if (out.stdout.trim()) return resolve(fromBase64(out.stdout));
-    if (out.code !== 0) throw new Error(`The folder dialog failed: ${out.stderr.trim().split('\n')[0] || `exit ${out.code}`}`);
+    if (out.code !== 0) throw new Error(`The ${what} dialog failed: ${out.stderr.trim().split('\n')[0] || `exit ${out.code}`}`);
     return null;
   }
   if (process.platform === 'darwin') {
@@ -130,7 +158,7 @@ async function openPicker(title: string, initial: string | undefined): Promise<s
       'if (count of argv) > 1 then',
       'return POSIX path of (choose folder with prompt (item 1 of argv) default location (POSIX file (item 2 of argv)))',
       'end if',
-      'return POSIX path of (choose folder with prompt (item 1 of argv))',
+      `return POSIX path of (choose ${what} with prompt (item 1 of argv))`,
       'on error number -128',
       'return ""',
       'end try',
@@ -139,13 +167,18 @@ async function openPicker(title: string, initial: string | undefined): Promise<s
     const out = await run('osascript', [...script.flatMap((line) => ['-e', line]), title, ...(start ? [start] : [])], PICK_TIMEOUT_MS);
     const path = out.stdout.trim();
     if (path) return path.length > 1 ? path.replace(/\/+$/, '') : path;
-    if (out.code !== 0) throw new Error(`The folder dialog failed: ${out.stderr.trim() || `exit ${out.code}`}`);
+    if (out.code !== 0) throw new Error(`The ${what} dialog failed: ${out.stderr.trim() || `exit ${out.code}`}`);
     return null;
   }
-  const dialogs: Array<[string, string[]]> = [
-    ['zenity', ['--file-selection', '--directory', `--title=${title}`, ...(start ? [`--filename=${start.replace(/\/?$/, '/')}`] : [])]],
-    ['kdialog', ['--getexistingdirectory', start ?? homedir(), '--title', title]],
-  ];
+  const dialogs: Array<[string, string[]]> = files
+    ? [
+        ['zenity', ['--file-selection', `--title=${title}`, `--file-filter=${files.kind} | ${patterns.join(' ')}`]],
+        ['kdialog', ['--getopenfilename', homedir(), patterns.join(' '), '--title', title]],
+      ]
+    : [
+        ['zenity', ['--file-selection', '--directory', `--title=${title}`, ...(start ? [`--filename=${start.replace(/\/?$/, '/')}`] : [])]],
+        ['kdialog', ['--getexistingdirectory', start ?? homedir(), '--title', title]],
+      ];
   for (const [program, args] of dialogs) {
     let out: RunResult;
     try {
@@ -157,7 +190,7 @@ async function openPicker(title: string, initial: string | undefined): Promise<s
     const path = out.stdout.trim();
     return out.code === 0 && path ? path : null;
   }
-  throw new Error('No folder dialog is available (install zenity or kdialog). Type the folder path instead.');
+  throw new Error(`No ${what} dialog is available (install zenity or kdialog).${files ? '' : ' Type the folder path instead.'}`);
 }
 
 // --- Folder info -----------------------------------------------------------

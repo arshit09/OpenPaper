@@ -96,9 +96,15 @@ function rewriteRefs(tx: Transaction, tokens: TokenRecord[], from: string, to: (
   return tokens.map((t) => (t.value.includes(from) ? { ...t, value: t.value.replace(re, (m) => to(m)) } : t));
 }
 
+/** The tokens with one more, at the end of its type's group. */
+export function insertToken(tokens: readonly TokenRecord[], token: TokenRecord): TokenRecord[] {
+  const last = tokens.findLastIndex((t) => t.type === token.type);
+  return tokens.toSpliced(last < 0 ? tokens.length : last + 1, 0, token);
+}
+
 /** Add a token at the end of its type's group. A token with the same name and value already there is kept. */
 export function createToken(tx: Transaction, input: { type: TokenType; name: string; value: string | number }): TokenRecord {
-  const tokens = [...tx.getTokens()];
+  const tokens = tx.getTokens();
   const name = tokenName(input.name);
   if (!name) throw new OpError('A token needs a name.');
   const cssName = tokenCssName({ name });
@@ -109,15 +115,7 @@ export function createToken(tx: Transaction, input: { type: TokenType; name: str
     throw new OpError(`${cssName} already exists: change its value instead.`);
   }
   const token: TokenRecord = { id: nextTokenId(tokens), type: input.type, name, value };
-  let at = tokens.length;
-  for (let i = tokens.length - 1; i >= 0; i--) {
-    if (tokens[i]!.type === input.type) {
-      at = i + 1;
-      break;
-    }
-  }
-  tokens.splice(at, 0, token);
-  tx.setTokens(tokens);
+  tx.setTokens(insertToken(tokens, token));
   return token;
 }
 

@@ -10,6 +10,7 @@ import { SiteStore } from './sites/store.ts';
 import { createApp } from './app.ts';
 import { AssetResolver } from './assets.ts';
 import { FontService } from './fonts/fonts.ts';
+import { DesignSystems } from './design-systems.ts';
 import { DocumentHub } from './hub.ts';
 import { ImageGenService } from './images.ts';
 import { createMcpHttpHandler } from './mcp/http.ts';
@@ -79,6 +80,8 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   const store = new FileStore(paths);
   await store.init();
   const hub = new DocumentHub(store);
+  const designSystems = new DesignSystems(join(paths.home, 'design-systems.json'), hub, store);
+  await designSystems.init();
   const releaseSweep = setInterval(() => {
     hub.releaseIdle(RELEASE_IDLE_MS, (fileId) => views.watching(fileId)).catch(() => {});
   }, RELEASE_SWEEP_MS);
@@ -107,6 +110,7 @@ export async function startServer(opts: StartOptions): Promise<RunningServer> {
   const env: ToolEnv = {
     hub,
     store,
+    designSystems,
     views,
     presence,
     render,

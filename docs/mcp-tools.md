@@ -1,6 +1,6 @@
 # OpenPaper MCP tools
 
-OpenPaper exposes 65 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
+OpenPaper exposes 68 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
@@ -20,13 +20,14 @@ You MUST read the full guide before using the other tools: get_guide({ topic: "p
 - Begin with get_basic_info for the file's pages, artboards, sizes and tokens, and get_selection for whatever the user has selected. Without a fileId, tools act on the file the user has open; list_resources finds the others.
 - Tools default to the page on the user's screen. A pageId lets you work on another page while they keep their view — you can't change which page they see.
 - Typography: call get_font_family_info before your first text styling in a session. Prefer the font families already in get_basic_info unless the user asks otherwise. Use px for font sizes and line heights, em for letter-spacing.
+- Design systems: when get_basic_info mentions a designSystem, read it with get_design_system before you design, and follow it over your own taste and this guide's.
 - New designs: before writing HTML, share a short brief (mood, palette, type scale, spacing, direction) unless a design system is given.
 - Build in small steps: each write_html call adds about one visual group. duplicate_nodes + update_styles + set_text_content is often faster than writing more HTML.
 - Check your work with get_screenshot after meaningful changes. Artboard height is only a starting point: if content clips, set height: "fit-content" with update_styles instead of guessing a new height.
 - Repeated rows (lists, nav): give icons and trailing actions fixed-width slots (flexShrink: 0); gap alone won't line up columns across rows.
 - ALWAYS call finish_working_on_nodes once your edits are complete.
 - Refer to layers by name in your replies; node ids are internal.
-- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
+- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), design systems, pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
 - Moving a design into a codebase: use get_jsx, get_computed_styles and get_fill_image for exact values — never read sizes or colors off screenshots.
 ```
 
@@ -57,7 +58,7 @@ Lists the files and folders on this computer. Every entry carries its type ("fil
 
 _App-level · destructive_ · `openpaper create-file`
 
-Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. Call open_file with the returned id to start working in it.
+Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. A new file starts with the tokens of the design system its folder has, if any. Call open_file with the returned id to start working in it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -159,6 +160,7 @@ _File-scoped (fileId optional) · readOnly_ · `openpaper get-basic-info`
 
 Essential context about a design: file name, page name, node count, the page's artboards with sizes and canvas positions, the page list, font families in use and a compact list of design tokens. Call this first.
 - Without fileId the file the user is viewing is used; without pageId, the page they are viewing.
+- designSystem is there when the user set a design system for this file or a folder it is in: read it with get_design_system and follow it.
 - worldX/worldY are canvas coordinates. Sizes and positions are null when they depend on layout (fit-content, flex children) that has not been measured.
 - pages lists pages (type "page") and dividers (type "divider") in display order. Dividers have no canvas, so their ids can't be used as pageId.
 - isActive flags the page currently on the user's screen (this may change mid-task). To work on a different page without moving the user's view, give page-scoped tools (create_artboard, export, get_basic_info) a pageId; node-based tools always operate on the page that contains the node.
@@ -604,6 +606,44 @@ Returns one result per entry.
 |---|---|---|---|
 | `keyframes` | { name: string, css?: string, newName?: string, delete?: boolean }[] | yes | Keyframes edits, applied in order. |
 | `fileId` | string | yes | The file to operate on. |
+
+## `get_design_system`
+
+_App-level · readOnly_ · `openpaper get-design-system`
+
+OpenPaper extension. The design system a file or folder follows: guidelines and tokens the user wants every design there to keep to. Read it before designing in a file whose get_basic_info mentions one.
+- sources lists where it comes from, weakest first: the folders around the file (outermost first), then the file itself. Where they disagree, the later one wins. A source is text the user wrote, a linked document, or a linked OpenPaper file whose tokens (and look: open it with get_screenshot) to follow. The text may hold web links to read, if you can browse.
+- tokens is the resulting set. For a file, tokensMissingFromFile and tokensDifferentInFile say how the file's own tokens differ; apply_design_tokens brings them in line.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceId` | string |  | Id of the file or folder. Defaults to the file the user is viewing. |
+
+## `set_design_system`
+
+_App-level · destructive_ · `openpaper set-design-system`
+
+OpenPaper extension. Set the design system of a file, or of a folder so that every file inside follows it. Only when the user asks for it. Pass only what changes; the rest stays as it is.
+- text replaces the whole text, so read the current one with get_design_system first when you are adding to it. Write guidelines in Markdown. Tokens in it are picked up from CSS variables (`--color-primary: #1f6feb;`) or JSON tokens.
+- This doesn't change any file's tokens: call apply_design_tokens after it.
+Returns what get_design_system does.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceId` | string | yes | Id of the file or folder (list_resources finds them). |
+| `text` | string |  | The design system: guidelines, tokens as CSS variables or JSON, links. "" removes the text. |
+| `linkedFileId` | string |  | An OpenPaper file whose tokens and design system to follow. "" removes the link. |
+| `followFolders` | boolean |  | Whether it also follows the design systems of the folders around it (it does unless you pass false). |
+
+## `apply_design_tokens`
+
+_App-level · destructive_ · `openpaper apply-design-tokens`
+
+OpenPaper extension. Give a file the tokens of its design system: missing ones are added and ones with another value are updated, so layers that use them follow. Tokens only the file has are kept. For a folder, does this in every file inside it; ask the user first, since that restyles their other designs. Each file's change can be undone with undo. Returns the files that changed.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `resourceId` | string | yes | Id of the file or folder (list_resources finds them). |
 
 ## `duplicate_page`
 

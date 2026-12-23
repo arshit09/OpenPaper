@@ -3,6 +3,7 @@ import { Home } from './home/Home.tsx';
 import { EditorView } from './editor/EditorView.tsx';
 import { SiteView } from './site/SiteView.tsx';
 import { AskDialog } from './ui/AskDialog.tsx';
+import { DesignSystemDialog } from './ui/DesignSystemDialog.tsx';
 import { Toasts } from './ui/Toasts.tsx';
 import { SettingsDialog } from './ui/SettingsDialog.tsx';
 import { UpdateNotice } from './ui/UpdateNotice.tsx';
@@ -27,6 +28,7 @@ function parseRoute(hash: string): Route {
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(location.hash));
   const showSettings = useEditor((s) => s.showSettings);
+  const designSystemFor = useEditor((s) => s.designSystemFor);
   const fileId = route.name === 'file' ? route.fileId : null;
   const version = route.name === 'file' ? (route.version ?? null) : null;
 
@@ -59,6 +61,7 @@ export function App() {
         </div>
       </div>
       {showSettings && <SettingsDialog />}
+      {designSystemFor && <DesignSystemDialog key={designSystemFor} resourceId={designSystemFor} />}
       <AskDialog />
       <UpdateNotice />
       <Toasts />

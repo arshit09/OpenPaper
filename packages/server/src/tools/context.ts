@@ -1,5 +1,6 @@
 import type { LayoutMap, NodeRecord, PaperDocument } from '@openpaper/core';
 import type { AssetResolver } from '../assets.ts';
+import type { DesignSystems } from '../design-systems.ts';
 import type { FontService } from '../fonts/fonts.ts';
 import type { DocumentHub } from '../hub.ts';
 import type { MediaStore } from '../media.ts';
@@ -26,6 +27,7 @@ export interface SiteControl {
 export interface ToolEnv {
   hub: DocumentHub;
   store: FileStore;
+  designSystems: DesignSystems;
   views: ViewRegistry;
   presence: PresenceService;
   render: RenderService;

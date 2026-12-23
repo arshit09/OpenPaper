@@ -4,6 +4,7 @@ import { orderedTokens, resolveTokenValue, tokenCssName, TOKEN_TYPES, type Token
 import { useEditor } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { Select } from '../../ui/Select.tsx';
+import { DesignSystemSection } from './DesignSystemSection.tsx';
 
 const LABELS: Record<TokenType, string> = {
   color: 'Colors',
@@ -47,6 +48,7 @@ export function TokensPanel() {
 
   return (
     <div className="op-scroll" style={{ flex: 1, padding: '8px 10px 24px' }}>
+      <DesignSystemSection />
       <p className="op-label" style={{ margin: '2px 2px 10px', lineHeight: 1.5 }}>
         Tokens are CSS variables. Use them in styles as <code>var(--name)</code>. Agents read them with get_tokens.
       </p>

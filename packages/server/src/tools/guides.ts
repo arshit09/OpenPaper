@@ -15,13 +15,14 @@ You MUST read the full guide before using the other tools: get_guide({ topic: "p
 - Begin with get_basic_info for the file's pages, artboards, sizes and tokens, and get_selection for whatever the user has selected. Without a fileId, tools act on the file the user has open; list_resources finds the others.
 - Tools default to the page on the user's screen. A pageId lets you work on another page while they keep their view — you can't change which page they see.
 - Typography: call get_font_family_info before your first text styling in a session. Prefer the font families already in get_basic_info unless the user asks otherwise. Use px for font sizes and line heights, em for letter-spacing.
+- Design systems: when get_basic_info mentions a designSystem, read it with get_design_system before you design, and follow it over your own taste and this guide's.
 - New designs: before writing HTML, share a short brief (mood, palette, type scale, spacing, direction) unless a design system is given.
 - Build in small steps: each write_html call adds about one visual group. duplicate_nodes + update_styles + set_text_content is often faster than writing more HTML.
 - Check your work with get_screenshot after meaningful changes. Artboard height is only a starting point: if content clips, set height: "fit-content" with update_styles instead of guessing a new height.
 - Repeated rows (lists, nav): give icons and trailing actions fixed-width slots (flexShrink: 0); gap alone won't line up columns across rows.
 - ALWAYS call finish_working_on_nodes once your edits are complete.
 - Refer to layers by name in your replies; node ids are internal.
-- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
+- Everything the user can do in OpenPaper has a tool: folders (create_folder, move_resources, archive_resources), design systems, pages, grouping, hiding and locking layers, comments, undo/redo of your own changes, Git versions and live sites. The paper-mcp-instructions guide lists them.
 - Moving a design into a codebase: use get_jsx, get_computed_styles and get_fill_image for exact values — never read sizes or colors off screenshots.`;
 
 export const MAIN_GUIDE = `## Review checkpoints (mandatory)
@@ -104,6 +105,7 @@ The user sees each change as it happens — tools are fast, so make progress vis
    - **Creating tokens:** unless told otherwise, follow Tailwind v4 theme naming and cover each namespace with a small set, even ones you won't use right away:
      - \`--color-*\` colors · \`--breakpoint-*\` breakpoint widths (for top-level frames) · \`--spacing-*\` spacing (padding, gap, sizes) · \`--container-*\` container sizes · \`--opacity-*\` opacities (e.g. 40%) · \`--font-*\` font families · \`--font-weight-*\` weights · \`--text-*\` font sizes · \`--tracking-*\` letter spacing (prefer em) · \`--leading-*\` line heights (prefer px) · \`--radius-*\` corner radii
    - **Transparent token colors:** \`color-mix(in srgb, var(--color-primary) 40%, transparent)\`, or with an opacity token \`color-mix(in srgb, var(--color-primary) var(--opacity-muted), transparent)\`.
+   - **Design system.** A file, or the folder it is in, can have a design system the user wrote or linked: get_basic_info then has a designSystem entry. Read it with get_design_system before designing and keep to it: its guidelines outrank the advice in this guide, and only what the user asks for in the conversation outranks it. Use its tokens as CSS variables; when some are missing from the file, or differ, apply_design_tokens brings them in. When the user asks you to set one up, set_design_system writes it: on a file, or on a folder for every file inside.
 3. **Selection.** get_selection reports what the user has selected. With an empty selection, ask them to select something or pick a specific artboard to work on.
 4. **Structure.** get_tree_summary gives a cheap outline of an artboard or subtree. get_children lists direct children; get_node_info reads text and details of one node.
 5. **Looking.** get_screenshot shows what a node looks like. Scale 1 is enough for layout and color; use scale 2 only to read small text.

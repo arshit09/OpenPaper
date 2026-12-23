@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings, Archive, ArchiveRestore } from 'lucide-react';
+import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings, Archive, ArchiveRestore, SwatchBook } from 'lucide-react';
 import type { ResourceInfo, SiteInfo } from '@openpaper/core';
 import { useEditor, setState, toast } from '../state/store.ts';
 import { client, loadHarnesses, refreshResources } from '../sync/session.ts';
@@ -225,6 +225,11 @@ export function Home() {
                 <Archive size={14} /> Archive ({archived.length})
               </button>
             )}
+            {folder && !inArchive && (
+              <button className="op-btn" title="What every file in this folder follows" onClick={() => setState({ designSystemFor: folder.id })}>
+                <SwatchBook size={14} /> {folder.designSystem ? 'Design system' : 'Add design system'}
+              </button>
+            )}
             {!inArchive && (
               <button className="op-btn" onClick={createFolder}>
                 <Folder size={14} /> New folder
@@ -342,7 +347,7 @@ export function Home() {
                         <div className="op-truncate" style={{ fontWeight: 550 }} title={r.name}>
                           {r.name}
                         </div>
-                        <div className="op-label op-truncate">{r.type === 'folder' ? 'Folder' : `Edited ${timeAgo(r.updatedAt)}`}</div>
+                        <div className="op-label op-truncate">{r.type === 'folder' ? (r.designSystem ? 'Folder · Design system' : 'Folder') : `Edited ${timeAgo(r.updatedAt)}`}</div>
                       </div>
                       <button className="op-icon-btn small" title="Rename" onClick={(e) => (e.stopPropagation(), void rename(r))}>
                         <Pencil size={13} />

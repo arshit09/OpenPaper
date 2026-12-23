@@ -34,6 +34,7 @@ export * from './export/html.ts';
 export * from './query/info.ts';
 export * from './query/find-nodes.ts';
 export * from './tokens/tokens.ts';
+export * from './tokens/design-system.ts';
 export * from './sync/protocol.ts';
 export * from './commands/types.ts';
 export * from './commands/run.ts';

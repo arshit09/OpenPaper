@@ -24,7 +24,7 @@ OpenPaper is a single local process (the **server**) plus a browser-based **edit
 - `render/` — the render rules shared by the canvas and headless renders (`renderSpec`), static HTML documents.
 - `export/` — JSX (Tailwind or inline styles) and clean HTML export.
 - `query/` — read-tool payloads (`get_basic_info`, `get_tree_summary`, …), `find_nodes` matching (glob + color equivalence).
-- `tokens/` — token names, ordering, CSS/Tailwind output, content hash.
+- `tokens/` — token names, ordering, CSS/Tailwind output, content hash; `design-system.ts` finds tokens in a design system's text (CSS variables, JSON), merges the ones of several sources, and puts them into a file.
 - `shaders/` — the shader registry (30 effects: parameters, ranges, optional groups), presets generated from `@paper-design/shaders-react` (`scripts/gen-shader-presets.mjs`), parameter validation and the props handed to the GPU library (colours resolved to hex, tokens included).
 - `figma/` — paste from Figma: decoding the clipboard's fig-kiwi archive (embedded kiwi schema + deflate/zstd) and converting Figma nodes to importable HTML (auto layout → flex, text runs, vectors, gradients, instances with overrides).
 - `sync/protocol.ts`, `commands/types.ts` — editor ⇄ server messages and editor commands.
@@ -32,6 +32,7 @@ OpenPaper is a single local process (the **server**) plus a browser-based **edit
 ### `packages/server` (the `openpaper` CLI)
 - `server.ts` — wires everything; `app.ts` — HTTP routes (`/mcp`, `/ws`, `/media`, `/local-asset`, `/api/*`, static editor).
 - `hub.ts` — `DocumentHub` / `LiveDocument`: the authoritative copy of each open file, one undo timeline per file (a person's undo reaches their own and every agent's changes, an agent's only its own; records others changed since are skipped, a layer and its parent together; progress such as a finished image is folded into the change it completes; each entry keeps only the records it touched, with a budget per author), debounced atomic saves.
+- `design-systems.ts` — design systems set on files and folders, in `<home>/design-systems.json`. A file follows the ones of the folders around it (outermost first), then its own, unless one of them stands alone (`ownOnly`); later ones win. Linked documents and OpenPaper files are read when asked for, and a link that can't be read is reported, not dropped. Tokens reach a file only when it's created or someone asks (`applyTokens`, an undoable edit per file). Agents can't link documents on disk: that would let one without file access read files.
 - `mcp/http.ts` — Streamable HTTP endpoint. Each request gets a fresh stateless SDK transport while OpenPaper keeps its own session table, so clients holding a session id from before a restart keep working.
 - `mcp/stdio-relay.ts` — `openpaper mcp`: stdio ⇄ HTTP relay that starts the server when needed and restarts it if it dies.
 - `tools/` — the 37 Paper-compatible MCP tools plus OpenPaper's `update_shader`, `get_keyframes` and `set_keyframes` (definitions, handlers, guides, dispatcher).

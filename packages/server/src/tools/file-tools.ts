@@ -13,6 +13,7 @@ import {
 } from '@openpaper/core';
 import type { ResourceEntry } from '../storage.ts';
 import { activePageId, editorUrl, layoutFor, resolvePageId } from './context.ts';
+import { designSystemNote } from './design-system-tools.ts';
 import { GUIDES } from './guides.ts';
 import { z } from 'zod';
 import { type Call, count, defineTool, type FileCall, ToolError } from './tool.ts';
@@ -110,7 +111,10 @@ export const openFile = defineTool({
     call.env.agentOpenedFile(live.id, requested ?? null, call.actor.name);
     const layout = await layoutFor(sub, pageId);
     return {
-      data: basicInfo(readerOf(live.doc), { pageId, activePageId: activePageId(sub), layout, url: editorUrl(call, live.id, pageId) }),
+      data: {
+        ...basicInfo(readerOf(live.doc), { pageId, activePageId: activePageId(sub), layout, url: editorUrl(call, live.id, pageId) }),
+        ...(await designSystemNote(sub)),
+      },
     };
   },
 });
@@ -185,7 +189,7 @@ export const createFile = defineTool({
   scope: 'app',
   annotations: { destructiveHint: true },
   description:
-    'Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. Call open_file with the returned id to start working in it.',
+    'Create a new file and return its id, name, folder and URL. Pass parentId to create it inside a folder; otherwise it goes at the top level. A new file starts with the tokens of the design system its folder has, if any. Call open_file with the returned id to start working in it.',
   input: z.object({
     cloneFileId: z.string().optional().describe('Optional id of a file to copy. The new file starts as a copy of it.'),
     name: z.string().optional().describe('Optional display name for the new file.'),
@@ -204,6 +208,7 @@ export const createFile = defineTool({
     }
     const doc = await call.env.store.create({ name, cloneFrom, parentId });
     call.env.hub.adopt(doc);
+    await call.env.designSystems.start(doc.id, cloneFrom?.id);
     call.env.resourcesChanged();
     return { data: { fileId: doc.id, name: doc.name, ...(parentId ? { parentId } : {}), url: editorUrl(call, doc.id) } };
   },

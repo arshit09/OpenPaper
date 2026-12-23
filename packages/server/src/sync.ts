@@ -15,6 +15,7 @@ import {
   type ResourceInfo,
   type SiteInfo,
   type SpeechStatus,
+  type DesignSystem,
   type ViewState,
   type AgentTarget,
   type VcsTrackPlan,
@@ -30,11 +31,12 @@ import type { SpeechService } from './speech/service.ts';
 import type { ThumbnailService } from './thumbnails.ts';
 import type { VcsService } from './vcs/service.ts';
 import type { ViewMemory } from './view-memory.ts';
-import { detectFolderForUrl, inspectFolder, pickFolder } from './sites/folders.ts';
+import { detectFolderForUrl, inspectFolder, pickFile, pickFolder } from './sites/folders.ts';
 import type { SiteProxies } from './sites/proxy.ts';
 import { normalizeSiteUrl, type SiteRecord, type SiteStore } from './sites/store.ts';
 import type { AgentSettings, Effort, Runner } from './agent/settings.ts';
 import { executeCommand } from './commands.ts';
+import { DESIGN_DOCUMENTS } from './design-systems.ts';
 import { HARNESSES, harnessStatus, installHarness, uninstallHarness } from './harness.ts';
 import type { ActorRef } from './hub.ts';
 import type { OriginPolicy } from './security.ts';
@@ -108,6 +110,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
       ...r,
       open: open.has(r.id),
       active: r.id === active,
+      ...(env.designSystems.has(r.id) ? { designSystem: true } : {}),
       ...(r.type === 'file' ? { thumbnail: thumbnails?.thumbnailFor(r.id) } : {}),
     }));
   };
@@ -169,6 +172,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
       case 'file.create': {
         const doc = await env.store.create({ name: params?.name, parentId: params?.parentId ?? null });
         env.hub.adopt(doc);
+        await env.designSystems.start(doc.id);
         env.resourcesChanged();
         return { fileId: doc.id };
       }
@@ -238,6 +242,7 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         if (vcs?.isTracked(id)) await vcs.untrack(id);
         if (env.hub.isOpen(id)) await env.hub.close(id);
         await env.store.delete(id);
+        await env.designSystems.forget(id);
         await thumbnails?.removed(id);
         viewMemory?.forget(id);
         agents.forget(id);
@@ -256,6 +261,22 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         env.resourcesChanged();
         return null;
       }
+      // ---- design systems, set on a file or a folder ----
+      case 'designSystem.get':
+        return env.designSystems.info(String(params.resourceId));
+      case 'designSystem.set': {
+        const id = String(params.resourceId);
+        const { text, link, ownOnly } = params.system as DesignSystem;
+        await env.designSystems.set(id, { text: String(text ?? ''), link: link ?? null, ownOnly: !!ownOnly });
+        // The files whose tokens it changed.
+        const updated = params.updateTokens ? await env.designSystems.applyTokens(id, userActor(conn)) : [];
+        env.resourcesChanged();
+        return { updated: updated.map((f) => f.fileId) };
+      }
+      case 'designSystem.applyTokens':
+        return { updated: (await env.designSystems.applyTokens(String(params.resourceId), userActor(conn))).map((f) => f.fileId) };
+      case 'designSystem.pickDocument':
+        return pickFile({ title: 'Choose a design system file', kind: 'Design systems', extensions: DESIGN_DOCUMENTS });
       case 'mcp.info':
         return {
           url: `${env.baseUrl()}${MCP_PATH}`,

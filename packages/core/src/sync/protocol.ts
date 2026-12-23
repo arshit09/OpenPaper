@@ -53,6 +53,8 @@ export interface ResourceInfo {
   updatedAt: string;
   /** When it was archived: the file browser keeps it in the Archive until it's restored. */
   archivedAt?: string;
+  /** A design system is set on it. */
+  designSystem?: boolean;
   open?: boolean;
   active?: boolean;
   /**

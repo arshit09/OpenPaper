@@ -20,6 +20,7 @@ import {
 import { assetUrlToPath } from '../media.ts';
 import { activePageId, editorUrl, layoutFor, nodeNotFoundLong, record, requireNode, resolvePageId } from './context.ts';
 import { z } from 'zod';
+import { designSystemNote } from './design-system-tools.ts';
 import { type Call, defineTool, type FileCall, type HandlerResult, ToolError } from './tool.ts';
 import { pageIdParam, styleValue } from './params.ts';
 
@@ -38,6 +39,7 @@ export const getBasicInfo = defineTool({
   annotations: { readOnlyHint: true },
   description: `Essential context about a design: file name, page name, node count, the page's artboards with sizes and canvas positions, the page list, font families in use and a compact list of design tokens. Call this first.
 - Without fileId the file the user is viewing is used; without pageId, the page they are viewing.
+- designSystem is there when the user set a design system for this file or a folder it is in: read it with get_design_system and follow it.
 - worldX/worldY are canvas coordinates. Sizes and positions are null when they depend on layout (fit-content, flex children) that has not been measured.
 - pages lists pages (type "page") and dividers (type "divider") in display order. Dividers have no canvas, so their ids can't be used as pageId.
 - isActive flags the page currently on the user's screen (this may change mid-task). To work on a different page without moving the user's view, give page-scoped tools (create_artboard, export, get_basic_info) a pageId; node-based tools always operate on the page that contains the node.`,
@@ -47,7 +49,10 @@ export const getBasicInfo = defineTool({
     const pageId = resolvePageId(call, call.args.pageId);
     const layout = await layoutFor(call, pageId);
     return {
-      data: basicInfo(readerOf(d), { pageId, activePageId: activePageId(call), layout, url: editorUrl(call, d.id, pageId) }),
+      data: {
+        ...basicInfo(readerOf(d), { pageId, activePageId: activePageId(call), layout, url: editorUrl(call, d.id, pageId) }),
+        ...(await designSystemNote(call)),
+      },
     };
   },
 });

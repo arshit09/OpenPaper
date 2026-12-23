@@ -82,6 +82,8 @@ export interface EditorState {
   /** Settings, where agents are connected and disconnected. */
   showSettings: boolean;
   showExport: boolean;
+  /** The file or folder whose design system is being edited. */
+  designSystemFor: string | null;
   /** The question on screen, waiting for its answer (null: cancelled). */
   asking: (TextQuestion & { id: number; answer: (text: string | null) => void }) | null;
   toasts: Toast[];
@@ -160,6 +162,7 @@ export const useEditor = create<EditorState>(() => ({
   rightTab: 'design',
   showSettings: false,
   showExport: false,
+  designSystemFor: null,
   asking: null,
   toasts: [],
   focusedThreadId: null,

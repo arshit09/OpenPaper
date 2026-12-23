@@ -166,6 +166,19 @@ No agent app needed: open a file and type into **Ask AI to design…** at the bo
 - **Point at what to change:** select one or more layers and click the agent button beside the selection (or press `Ctrl+K`). The prompt that opens is aimed at exactly those layers, and the agent is told to leave the rest of the design alone. Progress and the agent's reply show right there; **Show in chat** opens the full conversation. The small chip beside the button picks who answers: Claude Code, Codex or Antigravity. Ask for a change, a review, or an image: *"generate a dark-mode mockup of this card"* puts a generated image in a new artboard beside it.
 - **Talk instead of typing:** click the mic in either prompt and speak, then click again (or hold the mic while you talk and let go). `Esc` cancels. The text lands in the prompt for you to check before sending, or press **Send** while the mic is still on to send what you said (plus anything you typed) in one go. The first time, OpenPaper asks before downloading the speech model (NVIDIA Parakeet TDT 0.6B v2, 661 MB) into `~/.openpaper/models`. After that it runs offline on your CPU and turns a few seconds of speech into text in under a second. The engine is an optional native dependency (`sherpa-onnx-node`): if it can't be installed on your platform, the mic says so and everything else works.
 
+## Design systems
+
+Tell agents what your designs should keep to, once. A file can have a design system, and so can a folder, for every file inside it.
+
+- **For a folder:** open it on the home screen and click **Add design system**. **For a file:** open the **Tokens** panel and click **Add a design system**.
+- **Paste anything:** guidelines, links, and tokens as CSS variables (`--color-primary: #1f6feb;`) or JSON (the W3C format, Tokens Studio, or plain names and values).
+- **Or link one:** a Markdown, text, CSS or JSON file on your computer, or another OpenPaper file whose tokens to follow. It's read when it's needed, so its changes count.
+- **Together:** a file follows its folder's design system and its own; where the two disagree, the file's wins. A file can also stand apart from its folder.
+- **Agents** see it in `get_basic_info` and read it with `get_design_system` before they design. They can write one for you too (`set_design_system`), but only you can link a document on your computer.
+- **Tokens:** new files start with them. In files you already have they change when you ask: with the checkbox as you save, or **Update** in the Tokens panel, which says when a file is out of step.
+
+Design systems are kept in `~/.openpaper/design-systems.json`, not in the design, so they don't travel with a design under version control. Its tokens do.
+
 ## Live sites
 
 Edit the site you're actually building, not a mock-up of it. On the home screen, click **Open live site**, paste your dev server's address (`http://localhost:5173`, `:3000`, …) and pick the project folder (**Browse…** opens your system's folder picker). OpenPaper checks that the server answers and, when it can tell, fills in the folder the server runs from.
@@ -187,6 +200,7 @@ Edit the site you're actually building, not a mock-up of it. On the home screen,
 | Comments | `list_comment_threads`, `get_comment_thread`, `list_comment_thread_authors`, `set_comment_thread_status` |
 | Export | `export`, `export_combined_pdf` |
 | OpenPaper extensions | `update_shader` (shader layers; create them with `<x-shader>` in `write_html`), `get_keyframes`, `set_keyframes` (CSS animations) |
+| | Design systems: `get_design_system`, `set_design_system`, `apply_design_tokens` |
 | | Pages and layers: `duplicate_page`, `delete_pages`, `group_nodes`, `ungroup_nodes`, `set_node_properties` (hide, lock, video and Lottie playback) |
 | | Comments and undo: `create_comment_thread`, `reply_to_comment_thread`, `undo`, `redo` (an agent's own changes only) |
 | | Versions (Git): `get_version_history`, `start_version_control`, `save_version`, `sync_versions`, `switch_branch`, `restore_version`, `stop_version_control`, `open_design_folder` |
@@ -364,7 +378,7 @@ apps/desktop      Windows app and web installer (Rust + Tauri), and the release 
 
 The server owns every document. Editors and agents send commands; each change becomes a patch broadcast to every open editor, so you see agents work in real time. Agent edits run as their own actor and join the undo timeline, so `Ctrl+Z` reaches them. Rendering rules live in `core`, so headless screenshots, exports and the canvas are identical. See [docs/architecture.md](docs/architecture.md).
 
-**Data:** `~/.openpaper` (override with `OPENPAPER_HOME`) — `files/*.json`, `assets/` (images, content-addressed), `index.json`, `vcs.json` (the folders of designs under version control), `views.json` (where you left each file: its page, and each page's zoom, position and selection, so opening it again continues there). Exports go to `~/Downloads/OpenPaper` (`OPENPAPER_EXPORT_DIR`).
+**Data:** `~/.openpaper` (override with `OPENPAPER_HOME`) — `files/*.json`, `assets/` (images, content-addressed), `index.json`, `design-systems.json` (what files and folders follow), `vcs.json` (the folders of designs under version control), `views.json` (where you left each file: its page, and each page's zoom, position and selection, so opening it again continues there). Exports go to `~/Downloads/OpenPaper` (`OPENPAPER_EXPORT_DIR`).
 
 **Image generation:** set `OPENAI_API_KEY` and/or `GEMINI_API_KEY` for the server; agents use `paper-gen://` URLs (see `get_guide({topic: "image-generation"})`).
 

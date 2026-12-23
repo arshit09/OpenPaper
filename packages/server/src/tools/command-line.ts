@@ -70,6 +70,7 @@ export const TOOL_GROUPS: ReadonlyArray<{ title: string; tools: readonly string[
     ],
   },
   { title: 'Tokens', tools: ['get_tokens', 'create_tokens', 'set_tokens'] },
+  { title: 'Design systems', tools: ['get_design_system', 'set_design_system', 'apply_design_tokens'] },
   { title: 'Shaders & animation', tools: ['update_shader', 'get_keyframes', 'set_keyframes'] },
   {
     title: 'Comments',

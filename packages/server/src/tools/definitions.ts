@@ -1,6 +1,7 @@
 import { listedTool, type Tool } from './tool.ts';
 import { getKeyframes, setKeyframes } from './animation-tools.ts';
 import { createCommentThread, getCommentThread, listCommentThreadAuthors, listCommentThreads, replyToCommentThread, setCommentThreadStatus } from './comment-tools.ts';
+import { applyDesignTokensTool, getDesignSystem, setDesignSystem } from './design-system-tools.ts';
 import { exportCombinedPdf, exportNodes } from './export-tools.ts';
 import {
   archiveResources,
@@ -83,6 +84,9 @@ export const TOOLS: readonly Tool[] = [
   // OpenPaper's own
   getKeyframes,
   setKeyframes,
+  getDesignSystem,
+  setDesignSystem,
+  applyDesignTokensTool,
   duplicatePage,
   deletePages,
   groupNodes,
