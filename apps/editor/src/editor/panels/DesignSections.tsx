@@ -264,6 +264,7 @@ async function addArtboard(name: string, width: number, height: number) {
     height,
     { viewport: box({ x: -cam.x / cam.zoom, y: -cam.y / cam.zoom, width: view.width / cam.zoom, height: view.height / cam.zoom }) }
   );
+  setState({ tool: 'select' });
   const r = await command<{ ids: string[] }>({
     type: 'createNodes',
     parentId: doc.pages[pageId]!.rootId,
@@ -271,7 +272,7 @@ async function addArtboard(name: string, width: number, height: number) {
   });
   const id = r.ids[0];
   if (!id) return;
-  setState({ selection: [id], tool: 'select' });
+  setState({ selection: [id] });
   requestAnimationFrame(() => reveal([id]));
 }
 

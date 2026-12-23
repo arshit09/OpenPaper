@@ -848,10 +848,12 @@ export function onPointerUp(e: PointerEvent) {
       return;
     case 'draw':
       setGesture({ draw: null });
+      setState({ tool: 'select' });
       void commitDraw(g);
       return;
     case 'line':
       setGesture({ line: null });
+      setState({ tool: 'select' });
       void commitLine(g);
       return;
     case 'pen':
@@ -1136,6 +1138,7 @@ const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
 /** Inner points of a five-pointed star, as Figma draws it. */
 const STAR_INSET = 0.382;
 
+/** The tool went back to Move when the pointer was released: by the time the server answers, the next one may be picked. */
 async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
   let rect = g.rect ?? { x: g.start.x, y: g.start.y, width: 0, height: 0 };
   const clicked = rect.width < 3 && rect.height < 3;
@@ -1148,7 +1151,6 @@ async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
     const box = { x: rect.x, y: rect.y, width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
     const svg = g.tool === 'star' ? polygonSvg(box.width, box.height, 5, STAR_INSET) : polygonSvg(box.width, box.height, 3);
     await placeDrawing(g.container, { svg, box }, g.tool === 'star' ? 'Star' : 'Polygon');
-    setState({ tool: 'select' });
     return;
   }
   const freeform = isRoot || container.styles.display === FREEFORM_DISPLAY;
@@ -1200,14 +1202,14 @@ async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
   const result = await command<{ ids: string[] }>({ type: 'createNodes', parentId: g.container.id, nodes: [node] });
   const id = result.ids[0];
   if (!id) return;
-  setState({ selection: [id], tool: 'select', editingTextId: g.tool === 'text' ? id : null });
+  // What is typed after placing text belongs in it, whatever a first letter picked meanwhile.
+  setState(g.tool === 'text' ? { selection: [id], tool: 'select', editingTextId: id } : { selection: [id], editingTextId: null });
 }
 
 async function commitLine(g: Extract<Gesture, { kind: 'line' }>) {
   const clicked = Math.hypot(g.to.x - g.from.x, g.to.y - g.from.y) * camera().zoom < DRAG_THRESHOLD;
   const to = clicked ? { x: g.from.x + 100, y: g.from.y } : g.to;
   await placeDrawing(g.container, lineDrawing(g.from, to, { arrow: g.arrow }), g.arrow ? 'Arrow' : 'Line');
-  setState({ tool: 'select' });
 }
 
 /** Smooth a polyline into an SVG path using quadratic curves through midpoints. */
