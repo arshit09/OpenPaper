@@ -224,6 +224,9 @@
               <div class="kb-row"><span>Frame</span><span><kbd>F</kbd> or <kbd>A</kbd></span></div>
               <div class="kb-row"><span>Rectangle / Ellipse</span><span><kbd>R</kbd> <kbd>O</kbd></span></div>
               <div class="kb-row"><span>Text / Pencil</span><span><kbd>T</kbd> <kbd>P</kbd></span></div>
+              <div class="kb-row"><span>Line / Arrow</span><span><kbd>L</kbd> <kbd>Shift</kbd><kbd>L</kbd></span></div>
+              <div class="kb-row"><span>Pen (Enter finishes the path)</span><span><kbd>Shift</kbd><kbd>P</kbd></span></div>
+              <div class="kb-row"><span>Scale a layer with everything in it</span><span><kbd>K</kbd></span></div>
               <div class="kb-row"><span>Comment</span><span><kbd>C</kbd> or <kbd>Y</kbd></span></div>
               <div class="kb-row"><span>Shaders</span><span><kbd>S</kbd></span></div>
               <div class="kb-row"><span>Pick a color (fills the selection, or copies it)</span><span><kbd>I</kbd></span></div>
@@ -235,16 +238,26 @@
 
             <div class="kb-group reveal">
               <h2><svg class="i"><use href="#i-eye" /></svg> View</h2>
+              <div class="kb-row"><span>Quick actions: any command by name</span><span><kbd>Ctrl</kbd><kbd>P</kbd></span></div>
+              <div class="kb-row"><span>Find layers and text</span><span><kbd>Ctrl</kbd><kbd>F</kbd></span></div>
+              <div class="kb-row"><span>Find and replace text</span><span><span data-win-only><kbd>Ctrl</kbd><kbd>H</kbd></span><span data-mac-only hidden><kbd>⌘</kbd><kbd>⌥</kbd><kbd>F</kbd></span></span></div>
+              <div class="kb-row"><span>Present artboards full screen</span><span><kbd>Ctrl</kbd><kbd>Enter</kbd></span></div>
               <div class="kb-row"><span>Zoom in / out</span><span><kbd>+</kbd> <kbd>-</kbd></span></div>
               <div class="kb-row"><span>Zoom to 100%</span><span><kbd>Shift</kbd><kbd>0</kbd></span></div>
               <div class="kb-row"><span>Zoom to fit / selection</span><span><kbd>Shift</kbd><kbd>1</kbd> <kbd>Shift</kbd><kbd>2</kbd></span></div>
               <div class="kb-row"><span>Pan with the keyboard (nothing selected)</span><span>Arrows</span></div>
               <div class="kb-row"><span>Next / previous artboard</span><span><kbd>N</kbd> <kbd>Shift</kbd><kbd>N</kbd></span></div>
+              <div class="kb-row"><span>Previous / next artboard at the same zoom</span><span><kbd>Home</kbd> <kbd>End</kbd></span></div>
               <div class="kb-row"><span>Next / previous page</span><span><kbd>PageDown</kbd> <kbd>PageUp</kbd></span></div>
               <div class="kb-row"><span>Measure distances</span><span>hold <kbd>Alt</kbd></span></div>
+              <div class="kb-row"><span>Rulers and guides / layout guides</span><span><kbd>Shift</kbd><kbd>R</kbd> <kbd>Shift</kbd><kbd>G</kbd></span></div>
+              <div class="kb-row"><span>Pixel grid / outlines</span><span><kbd>Shift</kbd><kbd>'</kbd> <kbd>Shift</kbd><kbd>O</kbd></span></div>
+              <div class="kb-row"><span>Focus on the selection</span><span><kbd>Alt</kbd><kbd>F</kbd></span></div>
               <div class="kb-row"><span>Show / hide UI</span><span><kbd>.</kbd> or <kbd>Ctrl</kbd><kbd>\</kbd></span></div>
               <div class="kb-row"><span>Collapse / expand panels</span><span><kbd>Shift</kbd><kbd>\</kbd></span></div>
               <div class="kb-row"><span>Layers / Tokens panel</span><span><kbd>Alt</kbd><kbd>1</kbd> <kbd>Alt</kbd><kbd>2</kbd></span></div>
+              <div class="kb-row"><span>Design / Code / Comments panel</span><span><kbd>Alt</kbd><kbd>8</kbd> <kbd>9</kbd> <kbd>0</kbd></span></div>
+              <div class="kb-row"><span>Collapse the layer list</span><span><kbd>Alt</kbd><kbd>L</kbd></span></div>
               <div class="kb-row"><span>Show / hide comments</span><span><kbd>Shift</kbd><kbd>C</kbd></span></div>
               <div class="kb-row"><span>All shortcuts, searchable</span><span><kbd>Ctrl</kbd><kbd>/</kbd></span></div>
             </div>
@@ -258,6 +271,8 @@
               <div class="kb-row"><span>Add to selection</span><span><kbd>Shift</kbd> click</span></div>
               <div class="kb-row"><span>Select inside frames</span><span><kbd>Ctrl</kbd> click</span></div>
               <div class="kb-row"><span>One level deeper</span><span>double-click</span></div>
+              <div class="kb-row"><span>Select an area inside frames</span><span><kbd>Ctrl</kbd> drag</span></div>
+              <div class="kb-row"><span>Matching layers in other artboards</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>A</kbd></span></div>
             </div>
 
             <div class="kb-group reveal">
@@ -268,7 +283,7 @@
               <div class="kb-row"><span>Paste on top / paste to replace</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd> <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>R</kbd></span></div>
               <div class="kb-row"><span>Copy / paste styles</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>C</kbd> <kbd>V</kbd></span></div>
               <div class="kb-row"><span>Duplicate</span><span><kbd>Ctrl</kbd><kbd>D</kbd> or <kbd>Alt</kbd> drag</span></div>
-              <div class="kb-row"><span>Delete / rename</span><span><kbd>Delete</kbd> <kbd>Ctrl</kbd><kbd>R</kbd> or <kbd>F2</kbd></span></div>
+              <div class="kb-row"><span>Delete / rename (one or many)</span><span><kbd>Delete</kbd> <kbd>Ctrl</kbd><kbd>R</kbd> or <kbd>F2</kbd></span></div>
               <div class="kb-row"><span>Opacity 10% … 100% (two digits for exact)</span><span><kbd>1</kbd> … <kbd>0</kbd></span></div>
               <div class="kb-row"><span>Show / hide · lock / unlock</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>H</kbd> <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>L</kbd></span></div>
               <div class="kb-row"><span>Unlock all</span><span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>Alt</kbd><kbd>L</kbd></span></div>
@@ -282,6 +297,9 @@
               <h2><svg class="i"><use href="#i-layout-grid" /></svg> Arrange</h2>
               <div class="kb-row"><span>Nudge 1px / 10px</span><span>Arrows, <kbd>Shift</kbd> + arrows</span></div>
               <div class="kb-row"><span>Resize 1px / 10px</span><span><kbd>Ctrl</kbd> + arrows</span></div>
+              <div class="kb-row"><span>Move or resize without snapping</span><span>hold <kbd>Ctrl</kbd></span></div>
+              <div class="kb-row"><span>Rotate (Shift: steps of 15°)</span><span>drag outside a corner</span></div>
+              <div class="kb-row"><span>Rotate by 1°</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>←</kbd> <kbd>→</kbd></span></div>
               <div class="kb-row"><span>Bring forward / send backward</span><span><kbd>Ctrl</kbd><kbd>]</kbd> <kbd>Ctrl</kbd><kbd>[</kbd></span></div>
               <div class="kb-row"><span>Bring to front / send to back</span><span><kbd>]</kbd> <kbd>[</kbd></span></div>
               <div class="kb-row"><span>Group / ungroup</span><span><kbd>Ctrl</kbd><kbd>G</kbd> <kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>G</kbd></span></div>
@@ -293,9 +311,13 @@
                 <span>Distribute horizontally / vertically</span>
                 <span><span data-win-only><kbd>Alt</kbd><kbd>Shift</kbd><kbd>H</kbd> <kbd>V</kbd></span><span data-mac-only hidden><kbd>⌃</kbd><kbd>⌥</kbd><kbd>H</kbd> <kbd>V</kbd></span></span>
               </div>
+              <div class="kb-row"><span>Tidy up into even gaps or a grid</span><span><span data-win-only><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd></span><span data-mac-only hidden><kbd>⌃</kbd><kbd>⌥</kbd><kbd>T</kbd></span></span></div>
+              <div class="kb-row"><span>Repeat in a grid</span><span><kbd>Alt</kbd><kbd>G</kbd></span></div>
+              <div class="kb-row"><span>Mask with the bottom layer</span><span><span data-win-only><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>M</kbd></span><span data-mac-only hidden><kbd>⌃</kbd><kbd>⌘</kbd><kbd>M</kbd></span></span></div>
               <div class="kb-row"><span>Flip horizontal / vertical</span><span><kbd>Shift</kbd><kbd>H</kbd> <kbd>Shift</kbd><kbd>V</kbd></span></div>
               <div class="kb-row"><span>Resize to fit content / fill the parent</span><span><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>R</kbd> <kbd>F</kbd></span></div>
               <div class="kb-row"><span>Clip content · swap fill and border</span><span><kbd>Alt</kbd><kbd>C</kbd> <kbd>Shift</kbd><kbd>X</kbd></span></div>
+              <div class="kb-row"><span>Remove fill / remove border</span><span><kbd>Alt</kbd><kbd>/</kbd> <kbd>Shift</kbd><kbd>/</kbd></span></div>
             </div>
 
             <div class="kb-group reveal">
