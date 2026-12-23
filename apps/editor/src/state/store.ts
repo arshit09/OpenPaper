@@ -48,6 +48,18 @@ export interface TextQuestion {
   submit: string;
 }
 
+/** A question answered by going ahead or not (ui/AskDialog.tsx). */
+export interface ConfirmQuestion {
+  title: string;
+  message: string;
+  /** The button that goes ahead, named after what it does. */
+  submit: string;
+  /** The button that doesn't ("Cancel" unless given). */
+  cancel?: string;
+  /** It deletes or undoes something: the button is red, and the keyboard starts on the other one. */
+  danger?: boolean;
+}
+
 /** An older version of the open file, shown read-only in place of the live one. */
 export interface VersionPreview {
   commit: VcsCommit;
@@ -88,7 +100,7 @@ export interface EditorState {
   /** The file or folder whose design system is being edited. */
   designSystemFor: string | null;
   /** The question on screen, waiting for its answer (null: cancelled). */
-  asking: (TextQuestion & { id: number; answer: (text: string | null) => void }) | null;
+  asking: { id: number; question: TextQuestion | ConfirmQuestion; answer: (text: string | null) => void } | null;
   toasts: Toast[];
   focusedThreadId: string | null;
   /** An agent opened another file; the editor offers to switch to it. */

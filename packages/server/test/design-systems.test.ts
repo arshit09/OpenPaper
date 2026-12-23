@@ -126,6 +126,28 @@ describe('design systems', () => {
     expect(after.tokens).toEqual([]);
   });
 
+  it('counts for a file the user moves into the folder, and no longer when it moves out', async () => {
+    await setSystem(folderId, { text: 'Buttons are pills. --color-primary: #ff5500;' });
+    const old = (await call('create_file', { name: 'Old' })).fileId;
+    const parentOf = async () => (await call('list_resources', { limit: 200 })).resources.find((r: any) => r.id === old).parentId;
+    const follows = async () => (await call('get_design_system', { resourceId: old })).sources.map((s: any) => s.setOn.id);
+
+    await request('resource.move', { resourceId: old, parentId: folderId });
+    expect(await parentOf()).toBe(folderId);
+    expect(await follows()).toEqual([folderId]);
+    // It keeps its look until the tokens are asked for.
+    expect(await tokensOf(old)).toEqual([]);
+    expect((await request<DesignSystemInfo>('designSystem.get', { resourceId: old })).drift.missing).toEqual(['--color-primary']);
+    expect(await request('designSystem.applyTokens', { resourceId: old })).toEqual({ updated: [old] });
+
+    await request('resource.move', { resourceId: old, parentId: null });
+    expect(await parentOf()).toBeFalsy();
+    expect(await follows()).toEqual([]);
+
+    await expect(request('resource.move', { resourceId: folderId, parentId: folderId })).rejects.toThrow("can't move into itself");
+    await expect(request('resource.move', { resourceId: old, parentId: 'nope' })).rejects.toThrow('Folder not found');
+  });
+
   it('follows a linked document as it changes', async () => {
     const path = join(home, 'DESIGN.md');
     await writeFile(path, '# Voice\nWarm.\n\n--color-primary: #ff5500;');

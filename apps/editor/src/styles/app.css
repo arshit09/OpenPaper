@@ -646,8 +646,12 @@ textarea.op-input {
   text-align: left;
   cursor: pointer;
 }
-.op-menu-item:hover {
+.op-menu-item:hover:not(:disabled) {
   background: var(--op-hover);
+}
+.op-menu-item:disabled {
+  color: var(--op-text-3);
+  cursor: default;
 }
 .op-menu-item .shortcut {
   margin-left: auto;

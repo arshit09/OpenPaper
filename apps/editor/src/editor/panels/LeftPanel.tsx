@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIco
 import { displayName, isAncestorOf, readerOf, type NodeRecord } from '@openpaper/core';
 import { useEditor, setState, getState, showPage } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
+import { askConfirm } from '../../ui/AskDialog.tsx';
 import { setView, useView } from '../view-prefs.ts';
 import { TokensPanel } from './TokensPanel.tsx';
 import { fullName } from './Inspector.tsx';
@@ -24,6 +25,11 @@ function iconFor(n: NodeRecord) {
     default:
       return n.component.startsWith('Shader') ? <Blend size={13} /> : <FrameIcon size={13} />;
   }
+}
+
+async function deletePage(page: { id: string; name: string }) {
+  const sure = await askConfirm({ title: 'Delete page', message: `Delete the page “${page.name}” and everything on it?`, submit: 'Delete', danger: true });
+  if (sure) await command({ type: 'deletePage', pageId: page.id });
 }
 
 function PagesSection() {
@@ -123,7 +129,7 @@ function PagesSection() {
                     title="Delete page"
                     onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm(`Delete page "${page.name}"?`)) void command({ type: 'deletePage', pageId: page.id });
+                      void deletePage(page);
                     }}
                   >
                     <Trash2 size={12} />

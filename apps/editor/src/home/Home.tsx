@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings, Archive, ArchiveRestore, SwatchBook } from 'lucide-react';
-import type { ResourceInfo, SiteInfo } from '@openpaper/core';
+import { FilePlus2, Folder, FolderOpen, FileText, Bot, Trash2, Pencil, AppWindow, Settings, Archive, ArchiveRestore, SwatchBook, FolderInput } from 'lucide-react';
+import type { DesignSystemInfo, ResourceInfo, SiteInfo } from '@openpaper/core';
 import { useEditor, setState, toast } from '../state/store.ts';
 import { client, loadHarnesses, refreshResources } from '../sync/session.ts';
-import { askText } from '../ui/AskDialog.tsx';
+import { askConfirm, askText } from '../ui/AskDialog.tsx';
+import { toastUpdated } from '../ui/DesignSystemDialog.tsx';
 import { AgentMark, Logo } from '../ui/Logo.tsx';
 import { SiteDialog } from '../site/SiteDialog.tsx';
+import { canMove } from './destinations.ts';
+import { MoveDialog } from './MoveDialog.tsx';
 
 function timeAgo(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
@@ -27,6 +30,9 @@ export function Home() {
   const [sites, setSites] = useState<SiteInfo[]>([]);
   /** The live-site dialog: adding one (site null) or editing one. */
   const [siteDialog, setSiteDialog] = useState<{ site: SiteInfo | null } | null>(null);
+  /** The file or folder being moved, while its dialog asks where to. */
+  const [movingId, setMovingId] = useState<string | null>(null);
+  const moving = resources.find((r) => r.id === movingId);
 
   useEffect(() => {
     if (connection !== 'open') return;
@@ -94,7 +100,8 @@ export function Home() {
   }
 
   async function removeSite(site: SiteInfo) {
-    if (!confirm(`Remove "${site.name}" from OpenPaper? Your project folder and its files stay as they are.`)) return;
+    const message = `Remove “${site.name}” from OpenPaper? Your project folder and its files stay as they are.`;
+    if (!(await askConfirm({ title: 'Remove live site', message, submit: 'Remove', danger: true }))) return;
     try {
       await client.request('sites.delete', { id: site.id });
       setSites((list) => list.filter((s) => s.id !== site.id));
@@ -112,10 +119,38 @@ export function Home() {
     }
   }
 
+  async function move(r: ResourceInfo, to: ResourceInfo | null) {
+    setMovingId(null);
+    try {
+      await client.request('resource.move', { resourceId: r.id, parentId: to?.id ?? null });
+      toast(`Moved ${r.name} to ${to?.name ?? 'Files'}`);
+      if (to && r.type === 'file') await offerTokens(r);
+    } catch (error) {
+      report(error);
+    }
+  }
+
+  /** A file keeps its look when it moves: whether to take on the tokens of the folder's design system is asked. */
+  async function offerTokens(file: ResourceInfo) {
+    const { own, inherits, drift } = await client.request<DesignSystemInfo>('designSystem.get', { resourceId: file.id });
+    const behind = drift.missing.length + drift.different.length;
+    if (!inherits || own?.ownOnly || !behind) return;
+    const message = `“${file.name}” now follows the design system of the folder “${inherits.name}”, and ${behind === 1 ? '1 token isn’t' : `${behind} tokens aren’t`} in step with it. Updating can change how the file looks.`;
+    if (!(await askConfirm({ title: 'Update its tokens?', message, submit: 'Update tokens', cancel: 'Not now' }))) return;
+    const { updated } = await client.request<{ updated: string[] }>('designSystem.applyTokens', { resourceId: file.id });
+    toastUpdated(updated);
+  }
+
+  function deleteMessage(r: ResourceInfo): string {
+    if (r.type === 'file') return `Delete “${r.name}”? This can’t be undone.`;
+    const parent = resources.find((p) => p.id === r.parentId);
+    const inside = resources.some((c) => c.parentId === r.id && !c.archivedAt);
+    const contents = r.archivedAt ? ' What’s inside it stays in the Archive.' : inside ? ` What’s inside it moves to ${parent ? `“${parent.name}”` : 'Files'}.` : '';
+    return `Delete the folder “${r.name}”${r.designSystem ? ' and its design system' : ''}? This can’t be undone.${contents}`;
+  }
+
   async function remove(r: ResourceInfo) {
-    const question =
-      r.type === 'folder' && r.archivedAt ? `Delete the folder "${r.name}"? What's inside it stays in the Archive.` : `Delete "${r.name}"? This cannot be undone.`;
-    if (!confirm(question)) return;
+    if (!(await askConfirm({ title: `Delete ${r.type}`, message: deleteMessage(r), submit: 'Delete', danger: true }))) return;
     try {
       await client.request('resource.delete', { resourceId: r.id });
       toast(`Deleted ${r.name}`);
@@ -352,6 +387,11 @@ export function Home() {
                       <button className="op-icon-btn small" title="Rename" onClick={(e) => (e.stopPropagation(), void rename(r))}>
                         <Pencil size={13} />
                       </button>
+                      {canMove(r, resources) && (
+                        <button className="op-icon-btn small" title="Move" onClick={(e) => (e.stopPropagation(), setMovingId(r.id))}>
+                          <FolderInput size={13} />
+                        </button>
+                      )}
                       <button className="op-icon-btn small" title="Delete" onClick={(e) => (e.stopPropagation(), void remove(r))}>
                         <Trash2 size={13} />
                       </button>
@@ -364,6 +404,7 @@ export function Home() {
           {agents.length > 0 && <p className="op-label" style={{ marginTop: 16 }}>{agents.length === 1 ? '1 agent is' : `${agents.length} agents are`} working in OpenPaper now</p>}
         </div>
       </main>
+      {moving && <MoveDialog item={moving} onMove={(to) => void move(moving, to)} onClose={() => setMovingId(null)} />}
       {siteDialog && (
         <SiteDialog
           site={siteDialog.site ?? undefined}

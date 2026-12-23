@@ -25,6 +25,7 @@ import {
 import type { VcsBranch, VcsChange, VcsCommit, VcsLocalFolder, VcsProject, VcsRepo, VcsRepoTree, VcsSetup, VcsStatus, VcsTrackPlan } from '@openpaper/core';
 import { setState, toast, useEditor } from '../../state/store.ts';
 import { client, refreshVcs } from '../../sync/session.ts';
+import { askConfirm } from '../../ui/AskDialog.tsx';
 import { Select } from '../../ui/Select.tsx';
 
 /** What a version control operation leaves behind (the server's VcsResult). */
@@ -831,8 +832,9 @@ function Tracked({ fileId, status }: { fileId: string; status: VcsStatus }) {
       label: 'Stop tracking',
       icon: <Unlink size={13} />,
       danger: true,
-      run: () => {
-        if (!confirm('Stop tracking this design? Its folder and the repository stay as they are; OpenPaper just stops writing to them.')) return;
+      run: async () => {
+        const message = 'Stop tracking this design? Its folder and the repository stay as they are; OpenPaper just stops writing to them.';
+        if (!(await askConfirm({ title: 'Stop tracking', message, submit: 'Stop tracking', danger: true }))) return;
         void client
           .request('vcs.untrack', { fileId })
           .then(() => refreshVcs())

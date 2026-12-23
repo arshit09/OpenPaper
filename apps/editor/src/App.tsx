@@ -8,7 +8,7 @@ import { Toasts } from './ui/Toasts.tsx';
 import { SettingsDialog } from './ui/SettingsDialog.tsx';
 import { UpdateNotice } from './ui/UpdateNotice.tsx';
 import { TitleBar } from './ui/TitleBar.tsx';
-import { toast, useEditor } from './state/store.ts';
+import { getState, toast, useEditor } from './state/store.ts';
 import { closeFile, exitVersion, navigateTo, showVersion } from './sync/session.ts';
 
 type Route =
@@ -33,7 +33,11 @@ export function App() {
   const version = route.name === 'file' ? (route.version ?? null) : null;
 
   useEffect(() => {
-    const onHash = () => setRoute(parseRoute(location.hash));
+    const onHash = () => {
+      // A question is about the screen it was asked on.
+      getState().asking?.answer(null);
+      setRoute(parseRoute(location.hash));
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);

@@ -236,6 +236,11 @@ export function createSyncServer({ env, policy, mcpLaunch, agents, agentSettings
         env.resourcesChanged();
         return null;
       }
+      case 'resource.move': {
+        const { moved } = await env.store.moveResources([String(params.resourceId)], params.parentId ?? null);
+        if (moved.length) env.resourcesChanged();
+        return null;
+      }
       case 'resource.delete': {
         const id = String(params.resourceId);
         // Its folder and repository stay where they are.

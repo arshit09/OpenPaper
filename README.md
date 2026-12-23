@@ -179,6 +179,7 @@ Tell agents what your designs should keep to, once. A file can have a design sys
 - **Together:** a file follows its folder's design system and its own; where the two disagree, the file's wins. A file can also stand apart from its folder.
 - **Agents** see it in `get_basic_info` and read it with `get_design_system` before they design. They can write one for you too (`set_design_system`), but only you can link a document on your computer.
 - **Tokens:** new files start with them. In files you already have they change when you ask: with the checkbox as you save, or **Update** in the Tokens panel, which says when a file is out of step.
+- **Bringing in a file you already have:** click the move button on its card on the home screen and pick the folder. OpenPaper asks whether to update its tokens.
 
 Design systems are kept in `~/.openpaper/design-systems.json`, not in the design, so they don't travel with a design under version control. Its tokens do.
 
