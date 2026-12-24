@@ -49,7 +49,7 @@ describe('OpenPaper MCP server', () => {
 
   it('lists Paper-compatible tools and instructions', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(71);
+    expect(tools).toHaveLength(74);
     const names = tools.map((t) => t.name);
     for (const n of ['write_html', 'create_artboard', 'get_screenshot', 'get_jsx', 'finish_working_on_nodes', 'find_nodes', 'set_tokens', 'create_folder', 'move_resources', 'archive_resources', 'unarchive_resources']) {
       expect(names).toContain(n);
@@ -452,6 +452,38 @@ describe('OpenPaper features through MCP', () => {
     const out = body(await call('ungroup_nodes', { fileId, nodeIds: [section.id] })).childIds;
     expect(body(await call('get_node_info', { fileId, nodeId: a.id }))).toMatchObject({ worldX: a.worldX, worldY: a.worldY });
     await call('delete_nodes', { fileId, nodeIds: out });
+  });
+
+  it('makes components and places instances that follow them', async () => {
+    const stage = body(await call('create_artboard', { fileId, name: 'Shop', styles: { width: '600px', height: '400px', display: 'flex', gap: '8px' } })).id;
+    await call('write_html', { fileId, targetNodeId: stage, mode: 'insert-children', html: '<div layer-name="Button" style="display:flex;padding:8px;background:#0000ff"><span style="color:#fff">Buy</span></div>' });
+    const [frameId] = body(await call('get_node_info', { fileId, nodeId: stage })).childIds;
+    const button = body(await call('create_component', { fileId, nodeIds: [frameId] }));
+    expect(button).toMatchObject({ id: frameId, name: 'Button' });
+    expect((await call('create_component', { fileId, nodeIds: [frameId] })).isError).toBe(true);
+
+    const placed = body(await call('create_instances', { fileId, componentId: frameId, instances: [{ parentId: stage }, { parentId: stage, index: 0 }, {}] })).instances;
+    expect(body(await call('get_node_info', { fileId, nodeId: stage })).childIds).toEqual([placed[1].id, frameId, placed[0].id]);
+    const label = placed[0].descendantIdMap[button.childIds[0]];
+    await call('set_text_content', { fileId, updates: [{ nodeId: label, textContent: 'Sell' }] });
+    await call('update_styles', { fileId, updates: [{ nodeIds: [frameId], styles: { backgroundColor: '#ff0000' } }] });
+    const css = body(await call('get_computed_styles', { fileId, nodeIds: placed.map((p: any) => p.id) }));
+    expect(JSON.stringify(css).match(/#ff0000|rgb\(255, 0, 0\)/gi)).toHaveLength(3);
+    expect(body(await call('get_node_info', { fileId, nodeId: label }))).toMatchObject({ textContent: 'Sell', inInstance: placed[0].id, overrides: ['text'] });
+    const info = body(await call('get_basic_info', { fileId }));
+    expect(info.components).toMatchObject([{ id: frameId, name: 'Button', instanceCount: 3 }]);
+
+    expect(body(await call('delete_nodes', { fileId, nodeIds: [label] }))).toEqual({ deletedNodeIds: [], hiddenNodeIds: [label] });
+    const denied = body(await call('move_nodes', { fileId, moves: [{ nodeId: label, parentId: stage }, { nodeId: placed[0].id, parentId: stage, index: 0 }] }));
+    expect(denied.errors[0].error).toMatch(/instance of "Button"/);
+    expect(body(await call('update_instances', { fileId, nodeIds: [placed[0].id, stage], action: 'reset' })).errors[0].error).toMatch(/not an instance/);
+    expect(body(await call('get_node_info', { fileId, nodeId: label }))).toMatchObject({ textContent: 'Buy', isVisible: true });
+    await call('update_instances', { fileId, nodeIds: [placed[0].id], action: 'detach' });
+    expect(body(await call('get_node_info', { fileId, nodeId: placed[0].id })).instanceOf).toBeUndefined();
+    await call('undo', { fileId });
+    expect(body(await call('get_node_info', { fileId, nodeId: placed[0].id })).instanceOf.componentId).toBe(frameId);
+    expect((await call('update_instances', { fileId, nodeIds: [placed[0].id], action: 'swap' })).isError).toBe(true);
+    await call('delete_nodes', { fileId, nodeIds: [stage, placed[2].id] });
   });
 
   it('combines shapes and changes their paths', async () => {

@@ -25,6 +25,7 @@ import {
   type SvgPaint,
 } from '@openpaper/core';
 import { z } from 'zod';
+import { measured } from './component-tools.ts';
 import { layoutFor, record, requireNode, resolvePageId } from './context.ts';
 import { styleValue } from './params.ts';
 import { count, defineTool, ToolError } from './tool.ts';
@@ -56,8 +57,9 @@ Pass styles to style the frame, e.g. {"padding": "16px", "backgroundColor": "#F4
       if (node.component === 'PageRoot') throw new ToolError('A page root node cannot be grouped');
     }
     const styles = call.args.styles as StyleInput | undefined;
+    const layout = await layoutFor(call, pageIdOfNode(readerOf(d), ids[0]!));
     const groupId = call.live.transact(call.actor, 'group_nodes', (tx) => {
-      if (!call.args.mask) return groupLayers(tx, ids, { label: call.args.name, styles });
+      if (!call.args.mask) return groupLayers(tx, ids, { label: call.args.name, styles, boxes: measured(layout, ids) });
       const id = maskLayers(tx, ids);
       if (call.args.name) renameLayer(tx, id, call.args.name);
       if (styles) applyStyles(tx, id, styles);

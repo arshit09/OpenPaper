@@ -7,6 +7,7 @@ import {
   displayName,
   duplicateLayer,
   insertHtml,
+  isInInstance,
   moveLayer,
   type MoveTarget,
   type NodeRecord,
@@ -67,7 +68,7 @@ export const writeHtml = defineTool({
   annotations: { destructiveHint: true },
   description: `IMPORTANT: work in small steps. The user is watching the canvas while you design, so something new should appear every few seconds.
 Each call adds one visible piece — a header, a single list row, a group of buttons or a block of text. Build even a simple card in stages: its frame and heading first, then its rows one by one, then its footer.
-IMPORTANT: reuse instead of rewriting. <x-paper-clone node-id="1-0" style="..." /> inserts a copy of an existing node and its children, with any style overrides you add.
+IMPORTANT: reuse instead of rewriting. <x-paper-clone node-id="1-0" style="..." /> inserts a copy of an existing node and its children, with any style overrides you add. A copy of a component is an instance that follows it.
 For lists and grids, write the container once, then add the items one call at a time — or write the first item and copy it with duplicate_nodes.
 
 Markup rules:
@@ -265,7 +266,7 @@ export const deleteNodes = defineTool({
   scope: 'file',
   annotations: { destructiveHint: true, consequentialHint: true },
   description:
-    'Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node because you think it has the wrong parent, confirm with get_node_info first.',
+    'Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node because you think it has the wrong parent, confirm with get_node_info first. A layer inside an instance of a component is hidden instead (hiddenNodeIds): delete it in the component to take it out everywhere.',
   input: z.object({ nodeIds: z.array(z.string()).describe('Ids of the nodes to delete.') }),
   summarize: (a) => `Deleted ${count(a.nodeIds)} layer(s)`,
   async run(call) {
@@ -273,8 +274,11 @@ export const deleteNodes = defineTool({
     const ids = call.args.nodeIds as string[];
     for (const id of ids) if (!d.nodes[id]) throw new ToolError(`Node not found: ${id}`);
     record(call, ids, 'delete');
+    const reader = readerOf(d);
+    const hidden = ids.filter((id) => isInInstance(reader, d.nodes[id]!));
     transact(call, 'delete_nodes', (tx) => deleteLayers(tx, ids));
-    return { data: { deletedNodeIds: ids } };
+    const stay = new Set(hidden.filter((id) => call.live.doc.nodes[id]));
+    return { data: { deletedNodeIds: ids.filter((id) => !stay.has(id)), ...(stay.size ? { hiddenNodeIds: [...stay] } : {}) } };
   },
 });
 
@@ -368,7 +372,7 @@ export const duplicateNodes = defineTool({
   scope: 'file',
   annotations: { destructiveHint: true },
   description:
-    'Duplicate nodes, including all their descendants. Duplicated artboards are placed in an empty area so they don\'t overlap. Returns the source and new ids plus descendantIdMap, mapping every original descendant id to its copy — since you know the source structure, you can edit the copies right away without re-reading them.',
+    'Duplicate nodes, including all their descendants. Duplicated artboards are placed in an empty area so they don\'t overlap. Returns the source and new ids plus descendantIdMap, mapping every original descendant id to its copy. A copy of a component is an instance of it. Since you know the source structure, you can edit the copies right away without re-reading them.',
   input: z.object({
     nodes: z
       .array(

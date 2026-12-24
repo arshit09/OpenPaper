@@ -1,6 +1,6 @@
 # OpenPaper MCP tools
 
-OpenPaper exposes 71 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
+OpenPaper exposes 74 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
@@ -394,7 +394,7 @@ _File-scoped · destructive_ · `openpaper write-html`
 
 IMPORTANT: work in small steps. The user is watching the canvas while you design, so something new should appear every few seconds.
 Each call adds one visible piece — a header, a single list row, a group of buttons or a block of text. Build even a simple card in stages: its frame and heading first, then its rows one by one, then its footer.
-IMPORTANT: reuse instead of rewriting. <x-paper-clone node-id="1-0" style="..." /> inserts a copy of an existing node and its children, with any style overrides you add.
+IMPORTANT: reuse instead of rewriting. <x-paper-clone node-id="1-0" style="..." /> inserts a copy of an existing node and its children, with any style overrides you add. A copy of a component is an instance that follows it.
 For lists and grids, write the container once, then add the items one call at a time — or write the first item and copy it with duplicate_nodes.
 
 Markup rules:
@@ -449,7 +449,7 @@ The device height is only a starting point to show what fits above the fold. Whe
 
 _File-scoped · destructive, consequential_ · `openpaper delete-nodes`
 
-Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node because you think it has the wrong parent, confirm with get_node_info first.
+Delete nodes and all of their descendants. IMPORTANT: if you are deleting a node because you think it has the wrong parent, confirm with get_node_info first. A layer inside an instance of a component is hidden instead (hiddenNodeIds): delete it in the component to take it out everywhere.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -510,7 +510,7 @@ Change styles on one or more nodes — the tool for targeted style edits. Design
 
 _File-scoped · destructive_ · `openpaper duplicate-nodes`
 
-Duplicate nodes, including all their descendants. Duplicated artboards are placed in an empty area so they don't overlap. Returns the source and new ids plus descendantIdMap, mapping every original descendant id to its copy — since you know the source structure, you can edit the copies right away without re-reading them.
+Duplicate nodes, including all their descendants. Duplicated artboards are placed in an empty area so they don't overlap. Returns the source and new ids plus descendantIdMap, mapping every original descendant id to its copy. A copy of a component is an instance of it. Since you know the source structure, you can edit the copies right away without re-reading them.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -714,6 +714,51 @@ A section can hold other sections, but it can't go inside an artboard. To take o
 | `nodeIds` | string[] |  | Artboards, layers or sections to put in it. |
 | `pageId` | string |  | Page for an empty section. Omit to use the page the user is viewing. |
 | `styles` | Record<string, string \| number> |  | camelCase CSS, e.g. {"width": "2000px", "height": "1200px", "backgroundColor": "#E8F1FF"}. left and top place it on the canvas. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `create_component`
+
+_File-scoped · destructive_ · `openpaper create-component`
+
+OpenPaper extension. Make a component: a design kept in one place, with instances that follow it. Use it for whatever repeats (buttons, cards, list rows, navigation) before placing it several times.
+- A single frame becomes the component itself and keeps its id. Anything else, or several layers that share a parent, is wrapped in a new frame.
+- Give it a short name the user will recognize, such as "Button" or "Product card".
+Place instances with create_instances (or duplicate_nodes, or <x-paper-clone node-id> in write_html). Edit the component to change every instance; what was changed on an instance itself stays. A component can hold instances of other components, but not another component.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeIds` | string[] | yes | The frame to turn into a component, or layers with the same parent. |
+| `name` | string |  | Name of the component (default: the name of the layer). |
+| `fileId` | string | yes | The file to operate on. |
+
+## `create_instances`
+
+_File-scoped · destructive_ · `openpaper create-instances`
+
+OpenPaper extension. Place instances of a component. Returns the id of each and descendantIdMap, from the component's layers to the same layers in the instance, so you can fill them in right away: set_text_content, update_styles and set_node_properties on those ids change only that instance.
+Without a parentId an instance goes to a free spot on the page the user is viewing. Which layers an instance has is up to its component: hide one you don't need with set_node_properties; to add, move or delete layers, edit the component, or detach the instance first (update_instances).
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `componentId` | string | yes | The component (see components in get_basic_info). |
+| `instances` | { parentId?: string, index?: integer, left?: number, top?: number }[] |  | One entry per instance. |
+| `pageId` | string |  | Page for instances without a parentId. Omit to use the page the user is viewing. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `update_instances`
+
+_File-scoped · destructive_ · `openpaper update-instances`
+
+OpenPaper extension. What to do with instances of components (instanceOf in get_node_info):
+- reset: drop what was changed on them (overrides), so they look like their component again. A layer inside an instance works too, for that layer alone.
+- detach: turn them into ordinary layers that no longer follow the component. On a component itself, it becomes an ordinary frame again and all its instances are detached.
+- swap: make them instances of another component (componentId). They stay where they are and keep changes to layers both components have, matched by name.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeIds` | string[] | yes | Instances (get_node_info on a component lists its instanceIds). |
+| `action` | "reset" \| "detach" \| "swap" | yes |  |
+| `componentId` | string |  | For swap: the component to become an instance of. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `combine_shapes`
