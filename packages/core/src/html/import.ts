@@ -59,6 +59,8 @@ export interface ImportedNode {
   isVisible: boolean;
   isLocked: boolean;
   children: ImportedNode[];
+  /** A section of the canvas (`paper-node="Section"`); an ordinary frame when it lands inside a design. */
+  isSection?: true;
   /** Deep copy of an existing node (from <x-paper-clone>); `styles` are overrides. */
   cloneOf?: string;
   /** paper-gen:// URL requested for this node (image generation). */
@@ -808,16 +810,18 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
 
     // Generic element.
     const hasChildNodes = el.children.some((c) => isText(c) || (isElement(c) && !SKIPPED_TAGS.has(c.name.toLowerCase())));
-    const forcedRect = attr(el, 'paper-node') === 'Rectangle';
-    const component: ImportedComponent = (hasChildNodes || layerName !== undefined) && !forcedRect ? 'Frame' : 'Rectangle';
+    const forced = attr(el, 'paper-node');
+    const isSection = forced === 'Section';
+    const component: ImportedComponent = isSection || ((hasChildNodes || layerName !== undefined) && forced !== 'Rectangle') ? 'Frame' : 'Rectangle';
     const node = base(component);
+    if (isSection) node.isSection = true;
     node.styles = own;
     const b = makeBuild(node, own, tag, el, parent, ctx.inherited);
     attach(b, parent);
     if (b.absolute) foldAbsoluteMargins(own);
     if (component !== 'Frame') return;
 
-    if (canFlatten(el, own)) {
+    if (!isSection && canFlatten(el, own)) {
       const { text, pieces } = flattenText(el, nextCtx.whiteSpace);
       const flatCtx: Ctx = { inherited: nextInherited, whiteSpace: 'pre' };
       if (text) {
@@ -934,7 +938,10 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
       const s = b.node.styles;
       // Freeform detection: every child absolute → freeform container.
       const kids = b.children;
-      if (b.node.component === 'Frame' && kids.length && !b.node.cloneOf) {
+      if (b.node.isSection) {
+        s.display = FREEFORM_DISPLAY;
+        for (const k of kids) delete k.node.styles.position;
+      } else if (b.node.component === 'Frame' && kids.length && !b.node.cloneOf) {
         const d = s.display;
         if ((!d || /^(block|inline|inline-block|flow-root)$/.test(d)) && kids.every((k) => k.node.styles.position === 'absolute')) {
           s.display = FREEFORM_DISPLAY;

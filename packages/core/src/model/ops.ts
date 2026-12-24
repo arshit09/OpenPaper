@@ -1,5 +1,6 @@
 import { normalizeStyleValue, type StyleMap } from '../styles/css.ts';
 import { isAncestorOf, subtreeOf } from './tree.ts';
+import { isCanvas } from './layout.ts';
 import type { Transaction } from './transaction.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { applyShaderPropsPatch } from '../shaders/props.ts';
@@ -35,6 +36,8 @@ export interface NewNode {
   props?: ShaderProps;
   isVisible?: boolean;
   isLocked?: boolean;
+  /** Frames on the canvas: make it a section. */
+  isSection?: true;
   children?: NewNode[];
 }
 
@@ -95,6 +98,7 @@ function buildRecords(tx: Transaction, input: NewNode, parentId: string): NodeRe
   if (input.svg !== undefined) record.svg = input.svg;
   if (input.html !== undefined) record.html = input.html;
   if (input.attrs && Object.keys(input.attrs).length) record.attrs = { ...input.attrs };
+  if (input.isSection && isCanvas(tx.getNode(parentId))) record.isSection = true;
   const shader = shaderDef(input.component);
   if (shader) {
     try {
@@ -156,6 +160,8 @@ export function moveNode(tx: Transaction, id: string, newParentId: string, index
   });
   tx.updateNode(id, (n) => {
     n.parentId = newParentId;
+    // Off the canvas a section is an ordinary frame.
+    if (n.isSection && !isCanvas(parent)) delete n.isSection;
   });
 }
 
@@ -194,6 +200,7 @@ export function duplicateSubtree(
       ...(src.props ? { props: structuredClone(src.props) } : {}),
       ...(src.layoutGuides ? { layoutGuides: structuredClone(src.layoutGuides) } : {}),
     };
+    if (copy.isSection && !isCanvas(tx.getNode(newParent))) delete copy.isSection;
     delete copy.imageGeneration;
     if (src.imageGeneration?.status === 'ready') copy.imageGeneration = { ...src.imageGeneration };
     tx.putNode(copy);

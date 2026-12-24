@@ -1,6 +1,6 @@
 # OpenPaper MCP tools
 
-OpenPaper exposes 70 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
+OpenPaper exposes 71 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
@@ -429,7 +429,7 @@ _File-scoped · destructive_ · `openpaper create-artboard`
 
 Create an artboard (a top-level frame) on the canvas and return its node id; then add content with write_html({ mode: "insert-children" }).
 - Set its size and look with styles. Artboards default to display: "flex", flexDirection: "column".
-- The artboard is placed in a free spot on the canvas. Pass pageId to create it on a specific page; omit it to use the page the user is viewing.
+- The artboard is placed in a free spot on the canvas. Pass pageId to create it on a specific page; omit it to use the page the user is viewing. Pass sectionId to put it in a section, which grows to hold it.
 - A paper-gen:// URL in a style such as backgroundImage produces an AI image; use it only on request, after reading get_guide({ topic: "image-generation" }).
 - Unless the user gives a size, use a default device size:
   - Desktop: 1440 × 900px
@@ -440,6 +440,7 @@ The device height is only a starting point to show what fits above the fold. Whe
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `pageId` | string |  | The page to operate on. Defaults to the page the user is viewing, which can change between calls — prefer passing explicit page ids. |
+| `sectionId` | string |  | OpenPaper extension: the section (from sections in get_basic_info) to create it in. |
 | `name` | string | yes | Artboard name (shown in the layer tree). |
 | `styles` | { width: string, height: string } | yes | The artboard's CSS as a camelCase object; width and height (whole pixels) are required. If you choose the position yourself, keep 80px of space between artboards. Example: {"width": "390px", "height": "844px", "display": "flex", "flexDirection": "column", "gap": "16px", "backgroundColor": "#FFFFFF"} |
 | `fileId` | string | yes | The file to operate on. |
@@ -524,7 +525,7 @@ Reorders or reparents existing layers. Ids are preserved, so any ids you already
 Each move has one of two shapes:
 1. Relative to a sibling: { nodeId, before: siblingId } or { nodeId, after: siblingId } — the parent is the sibling's parent.
 2. Explicit parent: { nodeId, parentId, index? } — index is the position among the parent's children (0 = first); omit it to append.
-Moves run in order, and each sees the result of the previous ones.
+Moves run in order, and each sees the result of the previous ones. An artboard moved into a section gets a free spot there, and the section grows to hold it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -696,6 +697,23 @@ OpenPaper extension. Remove frames but keep what's in them: each frame's childre
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `nodeIds` | string[] | yes | Frames to ungroup. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `create_section`
+
+_File-scoped · destructive_ · `openpaper create-section`
+
+OpenPaper extension. Add a section: a named area of the canvas that keeps artboards together (a flow, a feature, a set of explorations).
+- Pass nodeIds to put it around existing artboards. They must stand side by side on the page (or in one section) and stay where they are.
+- Without nodeIds it is empty and goes to a free spot. Then add artboards with create_artboard({ sectionId }), or move some in with move_nodes; the section grows as they arrive.
+A section can hold other sections, but it can't go inside an artboard. To take one away and keep its artboards, use ungroup_nodes; delete_nodes deletes them too. Change its size and color with update_styles.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `name` | string |  | Section name (default "Section 1", "Section 2", …). |
+| `nodeIds` | string[] |  | Artboards, layers or sections to put in it. |
+| `pageId` | string |  | Page for an empty section. Omit to use the page the user is viewing. |
+| `styles` | Record<string, string \| number> |  | camelCase CSS, e.g. {"width": "2000px", "height": "1200px", "backgroundColor": "#E8F1FF"}. left and top place it on the canvas. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `combine_shapes`

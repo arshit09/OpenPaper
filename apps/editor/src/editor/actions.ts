@@ -1,9 +1,9 @@
 /** Editor operations behind keyboard shortcuts. Every document change is an editor command. */
-import { displayName, FREEFORM_DISPLAY, parentKindOf, pxValue, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { displayName, FREEFORM_DISPLAY, isCanvas, parentKindOf, pxValue, SECTION_PADDING, type NodeRecord, type StyleInput } from '@openpaper/core';
 import { camera, getState, isReadOnly, setCamera, setState, showPage } from '../state/store.ts';
 import { client, command, refuseReadOnly } from '../sync/session.ts';
 import { askText } from '../ui/AskDialog.tsx';
-import { chainOf, elementFor, layoutBox, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
+import { chainOf, elementFor, layoutBox, onCanvas, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { fitRect } from './canvas/interactions.ts';
 import { startVector } from './canvas/vector-edit.ts';
 import { fitCamera, inferFlex, opacityFromDigits, readingOrder } from './canvas/canvas-math.ts';
@@ -102,14 +102,14 @@ function zoomedToFit(box: Rect, padding: number): boolean {
   return Math.abs(cam.zoom - target.zoom) / target.zoom < 0.01 && Math.abs(cam.x - target.x) < 4 && Math.abs(cam.y - target.y) < 4;
 }
 
-/** The page's visible top-level layers in reading order. */
+/** The page's visible artboards and loose layers, in reading order; a section counts as what is in it. */
 export function artboards(): Array<{ id: string; box: Rect }> {
   const s = getState();
   const d = s.doc;
   if (!d || !s.pageId) return [];
   return readingOrder(
-    d.nodes[d.pages[s.pageId]!.rootId]!.children
-      .filter((id) => d.nodes[id]?.isVisible !== false)
+    onCanvas(d, d.nodes[d.pages[s.pageId]!.rootId]!.children)
+      .filter((id) => d.nodes[id] && !d.nodes[id].isSection && chainOf(d, id).every((n) => n.isVisible))
       .map((id) => ({ id, box: worldRectOf(id)! }))
       .filter((b) => b.box && b.box.width > 0 && b.box.height > 0)
   );
@@ -124,7 +124,7 @@ export function goToArtboard(direction: 1 | -1, keepZoom = false) {
   if (keepZoom) return stepArtboard(boards, direction);
   const n = boards.length;
   const first = s.selection[0];
-  const current = first ? boards.findIndex((b) => b.id === chainOf(d, first).at(-1)?.id) : -1;
+  const current = first ? boards.findIndex((b) => b.id === chainOf(d, first).findLast((n) => !n.isSection)?.id) : -1;
   let index: number;
   if (current >= 0) index = zoomedToFit(boards[current]!.box, 50) ? (current + direction + n) % n : current;
   else {
@@ -490,6 +490,7 @@ export async function addFlex() {
   const d = doc();
   const nodes = selectedNodes();
   if (!d || !nodes.length) return;
+  if (nodes.some((n) => n.isSection)) return notify('flex', 'Artboards in a section are placed by hand: it has no flex layout');
   const frames = nodes.filter((n) => n.component === 'Frame' && !isFlex(n));
   if (frames.length === nodes.length) {
     updateStyles(
@@ -517,6 +518,19 @@ export async function addFlex() {
 }
 
 const FLEX_PROPS = ['flexDirection', 'flexWrap', 'justifyContent', 'alignItems', 'alignContent', 'gap', 'rowGap', 'columnGap', 'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'paddingInline', 'paddingBlock'];
+
+/** A section around the selected artboards, which stay where they are. */
+export async function makeSection() {
+  const nodes = selectedNodes().filter((n) => !n.isLocked);
+  const canvas = nodes[0] && parentOf(nodes[0]);
+  if (!canvas || !isCanvas(canvas) || nodes.some((n) => n.parentId !== canvas.id)) return notify('section', 'Select artboards that stand side by side on the canvas');
+  const boxes = Object.fromEntries(nodes.flatMap((n) => {
+    const box = layoutBox(n.id);
+    return box ? [[n.id, box]] : [];
+  }));
+  const { ids } = await command<{ ids: string[] }>({ type: 'section', parentId: canvas.id, nodeIds: nodes.map((n) => n.id), boxes });
+  if (ids?.length) setState({ selection: ids });
+}
 
 /** Alt+Shift+A: back to a freeform frame; children stay where they are. */
 export function removeFlex() {
@@ -565,9 +579,11 @@ export function resizeToFit(sides: Sides = 'both') {
     }
     if (n.component !== 'Frame' || !n.children.length) continue;
     const box = paddingBox(n.id);
-    const kids = unionRects(n.children.map((id) => worldRectOf(id)).filter((r): r is Rect => !!r));
+    let kids = unionRects(n.children.map((id) => worldRectOf(id)).filter((r): r is Rect => !!r));
     const el = elementFor(n.id) as HTMLElement | null;
     if (!box || !kids || !el) continue;
+    // A section keeps the room around its artboards that it is made with.
+    if (n.isSection) kids = { x: kids.x - SECTION_PADDING, y: kids.y - SECTION_PADDING, width: kids.width + 2 * SECTION_PADDING, height: kids.height + 2 * SECTION_PADDING };
     const dx = wide ? kids.x - box.x : 0;
     const dy = tall ? kids.y - box.y : 0;
     const borderX = el.offsetWidth - el.clientWidth;
@@ -591,7 +607,7 @@ export function resizeToFill(sides: Sides = 'both') {
   const updates: Array<{ nodeIds: string[]; styles: StyleInput }> = [];
   for (const n of selectedNodes().filter((x) => !x.isLocked)) {
     const parent = parentOf(n);
-    if (!parent || parent.component === 'PageRoot') continue;
+    if (!parent || isCanvas(parent)) continue;
     if (isPositioned(n)) {
       updates.push({
         nodeIds: [n.id],

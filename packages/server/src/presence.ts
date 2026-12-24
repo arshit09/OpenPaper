@@ -183,8 +183,8 @@ export class PresenceService {
       const boards = new Set<string>();
       if (reader) {
         for (const id of nodes.keys()) {
-          const board = artboardOf(reader, id);
-          if (board) boards.add(board.id);
+          const board = artboardOf(reader, id) ?? reader.getNode(id);
+          if (board && (board.isSection || board.component !== 'PageRoot')) boards.add(board.id);
         }
       }
       out.push({

@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIcon, Type, Square, Shapes, Plus, FileText, Copy, Trash2, Minus, Blend, Film, Sparkles, CodeXml } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIcon, Type, Square, Shapes, Plus, FileText, Copy, Trash2, Minus, Blend, Film, Sparkles, CodeXml, PanelTop } from 'lucide-react';
 import { displayName, isAncestorOf, readerOf, type NodeRecord } from '@openpaper/core';
 import { useEditor, setState, getState, showPage } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
@@ -9,6 +9,7 @@ import { TokensPanel } from './TokensPanel.tsx';
 import { fullName } from './Inspector.tsx';
 
 function iconFor(n: NodeRecord) {
+  if (n.isSection) return <PanelTop size={13} />;
   switch (n.component) {
     case 'Text':
       return <Type size={13} />;

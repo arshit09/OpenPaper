@@ -50,10 +50,8 @@ export function renderStyle(node: NodeRecord, parentKind: ParentKind, ctx: Rende
     if (k.startsWith('transition')) continue;
     style[k] = rewriteUrls(String(v), ctx);
   }
-  if (style.display === FREEFORM_DISPLAY) {
-    delete style.display;
-    style.position ??= 'relative';
-  }
+  const freeform = style.display === FREEFORM_DISPLAY;
+  if (freeform) delete style.display;
   if (parentKind === 'root') {
     // Top-level items sit on the infinite canvas at their left/top.
     style.position = 'absolute';
@@ -64,6 +62,8 @@ export function renderStyle(node: NodeRecord, parentKind: ParentKind, ctx: Rende
   } else if (parentKind === 'freeform') {
     style.position ??= 'absolute';
   }
+  // In a flow, a freeform frame still is what its own children are placed in.
+  if (freeform) style.position ??= 'relative';
   if (node.component === 'Text') {
     style.whiteSpace ??= 'pre-wrap';
     style.overflowWrap ??= 'break-word';

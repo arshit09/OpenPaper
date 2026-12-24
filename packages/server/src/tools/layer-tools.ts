@@ -1,12 +1,20 @@
 import {
   applyStyles,
+  boxOf,
+  createSection,
   displayName,
   groupLayers,
   maskLayers,
   OpError,
+  pageIdOfNode,
+  placer,
+  positionOf,
+  pxValue,
+  readerOf,
   readSvgPaint,
   renameLayer,
   scaleLayer,
+  SECTION_SIZE,
   setLayerFlags,
   setLayoutGuides,
   setPlayback,
@@ -17,11 +25,11 @@ import {
   type SvgPaint,
 } from '@openpaper/core';
 import { z } from 'zod';
-import { record } from './context.ts';
+import { layoutFor, record, requireNode, resolvePageId } from './context.ts';
 import { styleValue } from './params.ts';
 import { count, defineTool, ToolError } from './tool.ts';
 
-/** Layer edits the editor makes outside CSS: grouping, visibility and locks, playback. */
+/** Layer edits the editor makes outside CSS: grouping, sections, visibility and locks, playback. */
 
 export const groupNodes = defineTool({
   name: 'group_nodes',
@@ -85,6 +93,52 @@ export const ungroupNodes = defineTool({
     const childIds = call.live.transact(call.actor, 'ungroup_nodes', (tx) => ungroupLayers(tx, frames));
     record(call, childIds, 'edit');
     return { data: { ungroupedNodeIds: frames, childIds, ...(errors.length ? { errors } : {}) } };
+  },
+});
+
+export const createSectionTool = defineTool({
+  name: 'create_section',
+  scope: 'file',
+  annotations: { destructiveHint: true },
+  description: `OpenPaper extension. Add a section: a named area of the canvas that keeps artboards together (a flow, a feature, a set of explorations).
+- Pass nodeIds to put it around existing artboards. They must stand side by side on the page (or in one section) and stay where they are.
+- Without nodeIds it is empty and goes to a free spot. Then add artboards with create_artboard({ sectionId }), or move some in with move_nodes; the section grows as they arrive.
+A section can hold other sections, but it can't go inside an artboard. To take one away and keep its artboards, use ungroup_nodes; delete_nodes deletes them too. Change its size and color with update_styles.`,
+  input: z.object({
+    name: z.string().optional().describe('Section name (default "Section 1", "Section 2", …).'),
+    nodeIds: z.array(z.string()).optional().describe('Artboards, layers or sections to put in it.'),
+    pageId: z.string().optional().describe('Page for an empty section. Omit to use the page the user is viewing.'),
+    styles: z.record(z.string(), styleValue).optional().describe('camelCase CSS, e.g. {"width": "2000px", "height": "1200px", "backgroundColor": "#E8F1FF"}. left and top place it on the canvas.'),
+  }),
+  summarize: (a) => `Created section${a.name ? ` “${a.name}”` : ''}`,
+  async run(call) {
+    const reader = readerOf(call.live.doc);
+    const nodes = [...new Set(call.args.nodeIds ?? [])].map((id) => requireNode(call, id));
+    if (nodes.some((n) => n.component === 'PageRoot')) throw new ToolError('A page root node cannot go into a section');
+    const pageId = (nodes[0] && pageIdOfNode(reader, nodes[0].id)) || resolvePageId(call, call.args.pageId);
+    const layout = await layoutFor(call, pageId);
+    const parentId = nodes[0]?.parentId ?? call.live.doc.pages[pageId]!.rootId;
+    const styles = (call.args.styles ?? {}) as StyleInput;
+    const size = (k: string) => pxValue(String(styles[k] ?? ''));
+    const id = call.live.transact(call.actor, 'create_section', (tx) => {
+      const free = placer(tx, parentId, { layout, viewport: call.env.views.viewportFor(call.live.doc.id, pageId) });
+      const [width, height] = [size('width') ?? SECTION_SIZE.width, size('height') ?? SECTION_SIZE.height];
+      const made = createSection(tx, parentId, {
+        label: call.args.name,
+        nodeIds: nodes.map((n) => n.id),
+        boxes: Object.fromEntries(nodes.map((n) => [n.id, boxOf(tx, n, layout)])),
+        ...(nodes.length ? {} : { rect: { ...(size('left') !== null && size('top') !== null ? { x: size('left')!, y: size('top')! } : free.spot(width, height)), width, height } }),
+      });
+      if (Object.keys(styles).length) {
+        // Around artboards, left and top would move them along.
+        const { left: _left, top: _top, ...look } = styles;
+        applyStyles(tx, made, look);
+      }
+      return made;
+    });
+    record(call, [id], 'write');
+    const node = call.live.doc.nodes[id]!;
+    return { data: { id, name: displayName(node), ...positionOf(readerOf(call.live.doc), node, null), width: pxValue(node.styles.width), height: pxValue(node.styles.height), parentId: node.parentId, childIds: node.children } };
   },
 });
 

@@ -77,6 +77,7 @@ interface PageFile {
 const NODE_KEYS = [
   'id',
   'component',
+  'isSection',
   'label',
   'labelIsModified',
   'parentId',

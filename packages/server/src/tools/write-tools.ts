@@ -1,6 +1,7 @@
 import {
   appendToSvg,
   applyStyles,
+  canvasOf,
   createArtboard as createArtboardIn,
   deleteLayers,
   displayName,
@@ -20,6 +21,7 @@ import {
   renameLayer,
   runsText,
   setText,
+  settleInSection,
   type StyleInput,
   type TextRun,
   type Transaction,
@@ -121,10 +123,10 @@ Markup rules:
     const pageId = pageIdOfNode(readerOf(d), target.id);
     const viewport = pageId ? call.env.views.viewportFor(d.id, pageId) : null;
     const result = transact(call, 'write_html', (tx) => {
-      const root = pageRootOfNode(tx, targetNodeId);
+      const canvas = canvasOf(tx, targetNodeId);
       return insertHtml(tx, { html, ...assets }, mode === 'replace' ? { replace: targetNodeId } : { into: targetNodeId }, {
         keyframes: 'replace',
-        placer: root ? placer(tx, root.id, { viewport }) : undefined,
+        placer: canvas ? placer(tx, canvas.id, { viewport }) : undefined,
       });
     });
 
@@ -152,7 +154,7 @@ export const createArtboard = defineTool({
   annotations: { destructiveHint: true },
   description: `Create an artboard (a top-level frame) on the canvas and return its node id; then add content with write_html({ mode: "insert-children" }).
 - Set its size and look with styles. Artboards default to display: "flex", flexDirection: "column".
-- The artboard is placed in a free spot on the canvas. Pass pageId to create it on a specific page; omit it to use the page the user is viewing.
+- The artboard is placed in a free spot on the canvas. Pass pageId to create it on a specific page; omit it to use the page the user is viewing. Pass sectionId to put it in a section, which grows to hold it.
 - A paper-gen:// URL in a style such as backgroundImage produces an AI image; use it only on request, after reading get_guide({ topic: "image-generation" }).
 - Unless the user gives a size, use a default device size:
   - Desktop: 1440 × 900px
@@ -161,6 +163,7 @@ export const createArtboard = defineTool({
 The device height is only a starting point to show what fits above the fold. When you finish, if content is clipped, switch the artboard to height: "fit-content" with update_styles instead of guessing another fixed height.`,
   input: z.object({
     pageId: pageIdParam.optional(),
+    sectionId: z.string().optional().describe('OpenPaper extension: the section (from sections in get_basic_info) to create it in.'),
     name: z.string().describe('Artboard name (shown in the layer tree).'),
     styles: z
       .object({
@@ -175,17 +178,19 @@ The device height is only a starting point to show what fits above the fold. Whe
   summarize: (a) => `Created artboard “${a.name}”`,
   async run(call) {
     const d = call.live.doc;
-    const pageId = resolvePageId(call, call.args.pageId);
-    const page = d.pages[pageId]!;
+    const { sectionId } = call.args;
+    if (sectionId && !d.nodes[sectionId]?.isSection) throw new ToolError(d.nodes[sectionId] ? `"${displayName(d.nodes[sectionId])}" is not a section` : `Node not found: ${sectionId}`);
+    const pageId = (sectionId && pageIdOfNode(readerOf(d), sectionId)) || resolvePageId(call, call.args.pageId);
+    const canvasId = sectionId ?? d.pages[pageId]!.rootId;
     const styles = call.args.styles as StyleInput;
     const layout = await layoutFor(call, pageId);
     const viewport = call.env.views.viewportFor(d.id, pageId);
     const { id, generations } = transact(call, 'create_artboard', (tx) =>
-      createArtboardIn(tx, page.rootId, {
+      createArtboardIn(tx, canvasId, {
         name: String(call.args.name ?? 'Artboard'),
         // An agent's artboard lays out the HTML it writes into it, top to bottom.
         styles: { display: 'flex', flexDirection: 'column', ...styles },
-        placer: placer(tx, page.rootId, { layout, viewport }),
+        placer: placer(tx, canvasId, { layout, viewport }),
       })
     );
     const node = call.live.doc.nodes[id]!;
@@ -388,8 +393,8 @@ export const duplicateNodes = defineTool({
       const placers = new Map<string, Placer>();
       const placerFor = (rootId: string) => placers.get(rootId) ?? placers.set(rootId, placer(tx, rootId, { layout, viewport })).get(rootId)!;
       return items.map((item) => {
-        const root = pageRootOfNode(tx, item.parentId ?? item.id);
-        const { rootId, idMap } = duplicateLayer(tx, item.id, { parentId: item.parentId, placer: root ? placerFor(root.id) : undefined, layout });
+        const canvas = canvasOf(tx, item.parentId ?? tx.getNode(item.id)!.parentId ?? item.id);
+        const { rootId, idMap } = duplicateLayer(tx, item.id, { parentId: item.parentId, placer: canvas ? placerFor(canvas.id) : undefined, layout });
         // descendantIdMap leaves out the copied layer itself.
         const descendantIdMap = { ...idMap };
         delete descendantIdMap[item.id];
@@ -423,7 +428,7 @@ export const moveNodes = defineTool({
 Each move has one of two shapes:
 1. Relative to a sibling: { nodeId, before: siblingId } or { nodeId, after: siblingId } — the parent is the sibling's parent.
 2. Explicit parent: { nodeId, parentId, index? } — index is the position among the parent's children (0 = first); omit it to append.
-Moves run in order, and each sees the result of the previous ones.`,
+Moves run in order, and each sees the result of the previous ones. An artboard moved into a section gets a free spot there, and the section grows to hold it.`,
   input: z.object({
     moves: z
       .array(
@@ -452,6 +457,7 @@ Moves run in order, and each sees the result of the previous ones.`,
         const to: MoveTarget = m.before !== undefined ? { before: m.before } : m.after !== undefined ? { after: m.after } : { parentId: parentId!, index: m.index };
         const moved = each(errors, m.nodeId, () => moveLayer(tx, m.nodeId, to, { worldOf: (id) => layout?.[id] }));
         if (!moved) continue;
+        if (oldParentId !== moved.parentId) settleInSection(tx, m.nodeId, layout);
         moves.push({ nodeId: m.nodeId, parentId: moved.parentId, index: moved.index });
         if (!moved.moved) continue;
         affected.add(moved.parentId);

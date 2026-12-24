@@ -1,4 +1,4 @@
-import { isFreeform } from '../model/layout.ts';
+import { isCanvas, isFreeform } from '../model/layout.ts';
 import { pxValue, type StyleMap } from '../styles/css.ts';
 import { renameImportedAnimations, type ImportedNode } from '../html/import.ts';
 import { mergeKeyframes } from '../animation/keyframes.ts';
@@ -35,7 +35,7 @@ const CANVAS_STRIP = [
 ];
 
 export interface InsertOptions {
-  /** Pick a canvas position for a new top-level node (page-root inserts). */
+  /** Pick a position for a new layer on the canvas (or in a section of it). */
   placeTopLevel?: (styles: StyleMap) => { x: number; y: number };
   /**
    * `@keyframes` that came with the HTML. `replace` redefines rules with the same name (an agent
@@ -89,6 +89,7 @@ function createRecord(tx: Transaction, n: ImportedNode, parentId: string, out: I
   if (n.html !== undefined) record.html = n.html;
   if (n.attrs) record.attrs = { ...n.attrs };
   if (n.props) record.props = structuredClone(n.props);
+  if (n.isSection && isCanvas(tx.getNode(parentId))) record.isSection = true;
   tx.putNode(record);
   tx.updateNode(parentId, (p) => {
     p.children.push(id);
@@ -135,7 +136,7 @@ export function insertImported(
     insertIndex = parent.children.length;
   }
 
-  const isRoot = parent.component === 'PageRoot';
+  const isRoot = isCanvas(parent);
   const freeform = isFreeform(parent);
 
   for (const n of roots) {

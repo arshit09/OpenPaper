@@ -1,8 +1,8 @@
 /** Every command by name, for quick actions and menus: the keyboard shortcuts, and the ones without a key. */
-import { isShaderComponent, styleMapToCss, FREEFORM_DISPLAY, displayName } from '@openpaper/core';
+import { isCanvas, isShaderComponent, styleMapToCss, FREEFORM_DISPLAY, displayName } from '@openpaper/core';
 import { getState, isReadOnly, setState, type EditorState, type Tool } from '../state/store.ts';
 import { client, refuseReadOnly } from '../sync/session.ts';
-import { notify, selectedNodes } from './actions.ts';
+import { makeSection, notify, selectedNodes } from './actions.ts';
 import { rotateBy } from './arrange-actions.ts';
 import { zoomTo } from './canvas/Canvas.tsx';
 import { pasteFromMenu } from './clipboard.ts';
@@ -93,6 +93,7 @@ const EXTRA: Command[] = [
   extra('paste', 'Edit', 'Paste', () => void pasteFromMenu(), { ...change, keys: 'Mod+V' }),
   extra('copy-css', 'Edit', 'Copy as CSS', copyCss, onSelection),
   extra('copy-svg', 'Edit', 'Copy as SVG', copySvg, { enabled: (s) => selected(s) && !isShaderComponent(s.doc?.nodes[s.selection[0]!]?.component ?? '') }),
+  extra('make-section', 'Arrange', 'Section around the selection', () => void makeSection(), { ...change, enabled: (s) => s.selection.length > 0 && s.selection.every((id) => isCanvas(s.doc?.nodes[s.doc.nodes[id]?.parentId ?? ''])) }),
   extra('edit-points', 'Arrange', 'Edit points', () => void editPoints(), { ...change, enabled: (s) => s.selection.length === 1 && !!s.doc?.nodes[s.selection[0]!] && hasPoints(s.doc.nodes[s.selection[0]!]!) }),
   extra('rotate-left', 'Arrange', 'Rotate 90° left', () => rotateBy(-90), { ...onSelection, ...change }),
   extra('rotate-right', 'Arrange', 'Rotate 90° right', () => rotateBy(90), { ...onSelection, ...change }),

@@ -1,4 +1,4 @@
-import { displayName, type NodeRecord } from '@openpaper/core';
+import { displayName, isCanvas, type NodeRecord } from '@openpaper/core';
 import { getState, setState, useEditor } from '../state/store.ts';
 import { Menu, type MenuEntry, type MenuItem } from '../ui/Menu.tsx';
 import { chainOf, hitStack } from './canvas/geometry.ts';
@@ -86,6 +86,7 @@ function entriesFor(at: MenuRequest): MenuEntry[] {
     'separator',
     item('group'),
     item('wrap-frame'),
+    ...(nodes.every((n) => isCanvas(s.doc?.nodes[n.parentId ?? ''])) ? [item('make-section', { label: 'Create section' })] : []),
     ...(nodes.some((n) => n.component === 'Frame') ? [item('ungroup')] : []),
     item('add-flex'),
     ...(nodes.length > 1 ? [item('mask')] : []),

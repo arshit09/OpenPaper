@@ -37,14 +37,19 @@ export function pageRoot(): Container | null {
 /**
  * Deepest frame (or the page) under a client point that can take new children. For layers being dragged:
  * `skip` are those layers (never dropped into themselves), and only frames with room for `size` count,
- * unless it is `home`, where they already are.
+ * unless it is `home`, where they already are. `sections`: only the page and its sections, for sections themselves.
  */
-export function containerAt(clientX: number, clientY: number, drag?: { skip: ReadonlySet<string>; size: Rect; home: string | null }): Container | null {
+export function containerAt(
+  clientX: number,
+  clientY: number,
+  drag?: { skip: ReadonlySet<string>; size: Rect; home: string | null },
+  opts: { sections?: boolean } = {}
+): Container | null {
   const doc = getState().doc;
   if (!doc) return null;
   for (const id of hitStack(clientX, clientY)) {
     const node = doc.nodes[id];
-    if (node?.component !== 'Frame' || chainOf(doc, id).some((n) => n.isLocked || drag?.skip.has(n.id))) continue;
+    if (node?.component !== 'Frame' || (opts.sections && !node.isSection) || chainOf(doc, id).some((n) => n.isLocked || drag?.skip.has(n.id))) continue;
     if (drag && id !== drag.home) {
       const r = worldRectOf(id);
       if (!r || !fitsIn(drag.size, r)) continue;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import type { NodeRecord } from '@openpaper/core';
+import { isCanvas, type NodeRecord } from '@openpaper/core';
 import { picksLayers, useEditor } from '../../state/store.ts';
 import { sizeTo } from '../actions.ts';
 import { isPlaced } from './drop.ts';
@@ -75,7 +75,7 @@ export function SelectionBox({ rects }: { rects: Record<string, Rect | null> }) 
   const changeable = picked.filter((p) => !p.node.isLocked && (single || isPlaced(p.node)));
   const handles = picksLayers(tool) && !editing && !readOnly && changeable.length > (single ? 0 : 1);
   const ids = changeable.map((p) => p.node.id);
-  const isArtboard = !!single && single.node.component === 'Frame' && doc.nodes[single.node.parentId ?? '']?.component === 'PageRoot';
+  const isArtboard = !!single && single.node.component === 'Frame' && isCanvas(doc.nodes[single.node.parentId ?? '']);
   const box = single && !transient[single.node.id]?.scale ? layoutBox(single.node.id) : null;
   const size = box ?? { width: all.width / zoom, height: all.height / zoom };
 

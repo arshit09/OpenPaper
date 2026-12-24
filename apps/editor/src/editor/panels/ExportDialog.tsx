@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { X, Download, Loader2 } from 'lucide-react';
 import { displayName } from '@openpaper/core';
+import { onCanvas } from '../canvas/geometry.ts';
 import { useEditor, setState, toast } from '../../state/store.ts';
 import { client } from '../../sync/session.ts';
 import { Select } from '../../ui/Select.tsx';
@@ -38,7 +39,7 @@ export function ExportDialog() {
   const [scale, setScale] = useState(2);
   const [busy, setBusy] = useState(false);
   const page = pageId ? doc.pages[pageId] : undefined;
-  const targets = selection.length ? selection : (page ? doc.nodes[page.rootId]?.children ?? [] : []);
+  const targets = selection.length ? selection : (page ? onCanvas(doc, doc.nodes[page.rootId]?.children ?? []).filter((id) => !doc.nodes[id]?.isSection) : []);
   const close = () => setState({ showExport: false });
   useEscape(close);
 

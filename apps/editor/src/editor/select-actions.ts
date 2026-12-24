@@ -1,12 +1,15 @@
 /** Selecting layers by what they have in common with the selected ones. */
 import { getState, setState } from '../state/store.ts';
 import { notify } from './actions.ts';
+import { onCanvas } from './canvas/geometry.ts';
 import { layersLike, matchingLayers, type Likeness } from './matching.ts';
 
 function page() {
   const s = getState();
   const rootId = s.doc && s.pageId ? s.doc.pages[s.pageId]?.rootId : undefined;
-  return rootId ? { nodes: s.doc!.nodes, top: s.doc!.nodes[rootId]?.children ?? [], selection: s.selection } : null;
+  if (!rootId) return null;
+  const top = onCanvas(s.doc!, s.doc!.nodes[rootId]?.children ?? []).filter((id) => !s.doc!.nodes[id]?.isSection);
+  return { nodes: s.doc!.nodes, top, selection: s.selection };
 }
 
 const layers = (n: number) => `${n} layer${n === 1 ? '' : 's'}`;

@@ -526,3 +526,13 @@
     animation: none;
   }
 }
+
+/* A section's name: a tag of its own, so it reads apart from the names of the artboards in it. */
+.op-section-name {
+  height: 20px !important;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: var(--op-panel);
+  box-shadow: 0 0 0 1px var(--op-border);
+  font-weight: 600;
+}

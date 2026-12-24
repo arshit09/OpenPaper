@@ -1,8 +1,8 @@
-import { memo, useSyncExternalStore } from 'react';
+import { memo, useMemo, useSyncExternalStore } from 'react';
 import { displayName, type AgentPresence } from '@openpaper/core';
 import { useEditor, getState, picksLayers, setState } from '../../state/store.ts';
 import { setView, useView } from '../view-prefs.ts';
-import { worldToScreen, type Rect } from './geometry.ts';
+import { onCanvas, worldToScreen, type Rect } from './geometry.ts';
 import { getGestureView, pressNode, subscribeGesture } from './interactions.ts';
 import { GestureOverlay } from './GestureOverlay.tsx';
 import { useVectorView, VectorOverlay } from './VectorOverlay.tsx';
@@ -50,12 +50,12 @@ export const Overlay = memo(function Overlay() {
   const agents = useEditor((s) => s.agents);
   const tool = useEditor((s) => s.tool);
   const zoom = useEditor((s) => (s.pageId && s.cameras[s.pageId]?.zoom) || 1);
-  const topLevel = useEditor((s) => {
-    const page = s.doc && s.pageId ? s.doc.pages[s.pageId] : undefined;
-    return page ? s.doc!.nodes[page.rootId]?.children ?? [] : [];
-  });
   const doc = useEditor((s) => s.doc);
   const pageId = useEditor((s) => s.pageId);
+  const topLevel = useMemo(() => {
+    const page = doc && pageId ? doc.pages[pageId] : undefined;
+    return page ? onCanvas(doc!, doc!.nodes[page.rootId]?.children ?? []) : [];
+  }, [doc, pageId]);
   const commentsHidden = useEditor((s) => s.commentsHidden);
   const gesture = useSyncExternalStore(subscribeGesture, getGestureView);
   const focus = useView((v) => v.focus);
@@ -76,20 +76,22 @@ export const Overlay = memo(function Overlay() {
       {/* Agent edits playing back: build outlines, fading deletions */}
       <LiveLayer />
 
-      {/* Artboard labels, with the chip of any agent working on the artboard at the right end */}
+      {/* Names of artboards and sections, with the chip of any agent working on the artboard at the right end */}
       {topLevel.map((id) => {
         const node = doc.nodes[id];
         const r = rects[id];
         if (!node || !r || node.component !== 'Frame' || r.width < 24 || (focus && !focus.includes(id))) return null;
         const selected = selection.includes(id);
         const working = r.width >= 48 ? boardAgents.get(id) : undefined;
+        const section = !!node.isSection;
         return (
           <div
             key={`label-${id}`}
-            style={{ position: 'absolute', left: r.x, top: r.y - 20, width: Math.max(40, r.width), height: 18, display: 'flex', alignItems: 'center', gap: 6 }}
+            style={{ position: 'absolute', left: r.x, top: r.y - (section ? 24 : 20), width: Math.max(40, r.width), height: 18, display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <div
               data-op-overlay-ui
+              className={section ? 'op-section-name' : undefined}
               title={displayName(node)}
               onPointerDown={(e) => {
                 if (e.button !== 0 || !picksLayers(tool)) return;
@@ -104,7 +106,7 @@ export const Overlay = memo(function Overlay() {
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                void renameNode(node, 'Rename artboard');
+                void renameNode(node, section ? 'Rename section' : 'Rename artboard');
               }}
               style={{
                 flex: '0 1 auto',

@@ -1,12 +1,12 @@
 /** Finding layers like the selected ones. Pure. */
-import { displayName, readSvgPaint, type NodeRecord } from '@openpaper/core';
+import { displayName, isCanvas, readSvgPaint, type NodeRecord } from '@openpaper/core';
 
 type Nodes = Record<string, NodeRecord>;
 
-/** From the layer up to its top-level frame. */
+/** From the layer up to its artboard. */
 function chain(nodes: Nodes, id: string): NodeRecord[] {
   const out: NodeRecord[] = [];
-  for (let n: NodeRecord | undefined = nodes[id]; n && n.component !== 'PageRoot'; n = n.parentId ? nodes[n.parentId] : undefined) out.push(n);
+  for (let n: NodeRecord | undefined = nodes[id]; n && !isCanvas(n); n = n.parentId ? nodes[n.parentId] : undefined) out.push(n);
   return out;
 }
 

@@ -1,4 +1,4 @@
-import { FREEFORM_DISPLAY, isFreeform, laysOutChildren, positionedRect } from '../model/layout.ts';
+import { FREEFORM_DISPLAY, isCanvas, isFreeform, laysOutChildren, positionedRect } from '../model/layout.ts';
 import { canHaveChildren, createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles } from '../model/ops.ts';
 import { applyTextRuns } from '../model/text-runs.ts';
 import { isAncestorOf } from '../model/tree.ts';
@@ -7,6 +7,7 @@ import type { LayoutGuide, LayoutMap, NodeRecord, TextRun } from '../model/types
 import { displayName } from '../model/labels.ts';
 import { stripInertStyles } from '../styles/normalize.ts';
 import { boxOf, type Placer } from './placement.ts';
+import { growSection } from './sections.ts';
 import { pxValue } from '../styles/css.ts';
 import { applyStyles, type StyleInput } from './styles.ts';
 
@@ -149,6 +150,7 @@ export function moveLayer(
   const parent = tx.getNode(parentId)!;
   if (!canHaveChildren(parent)) throw new OpError(`Target parent "${displayName(parent)}" (${parent.component}) cannot have children`);
   if (parentId === node.id || isAncestorOf(tx, node.id, parentId)) throw new OpError('Cannot move node under itself or one of its descendants');
+  if (node.isSection && !isCanvas(parent)) throw new OpError(`"${displayName(node)}" is a section: it can only be on the canvas or in another section`);
 
   const oldParentId = node.parentId!;
   const without = parent.children.filter((c) => c !== node.id);
@@ -200,11 +202,12 @@ export function duplicateLayer(tx: Transaction, id: string, opts: DuplicateOptio
   if (!canHaveChildren(parent)) throw new OpError(`Target parent "${displayName(parent)}" (${parent.component}) cannot have children`);
   const copy = duplicateSubtree(tx, id, parentId, opts.index);
   if (opts.styles) applyStyles(tx, copy.rootId, opts.styles);
-  else if (parent.component === 'PageRoot' && opts.placer) {
-    const b = boxOf(src, opts.layout);
+  else if (isCanvas(parent) && opts.placer) {
+    const b = boxOf(tx, src, opts.layout);
     const spot = opts.placer.spot(b.width, b.height, { minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
     opts.placer.placed(copy.rootId);
     patchStyles(tx, copy.rootId, { left: `${spot.x}px`, top: `${spot.y}px` });
+    if (parent.isSection) growSection(tx, parent.id);
   } else if (opts.offset && (isFreeform(parent) || src.styles.position === 'absolute')) {
     const r = positionedRect(src);
     patchStyles(tx, copy.rootId, { left: `${r.left + opts.offset.x}px`, top: `${r.top + opts.offset.y}px` });
@@ -225,6 +228,7 @@ export function groupLayers(tx: Transaction, ids: readonly string[], opts: { lab
   if (!nodes.length) throw new OpError('Nothing to group');
   const parentId = nodes[0]!.parentId!;
   if (nodes.some((n) => n.parentId !== parentId)) throw new OpError('Only layers with the same parent can be grouped');
+  if (nodes.some((n) => n.isSection)) throw new OpError('Sections can’t be grouped: put them in another section instead');
   const parent = tx.getNode(parentId)!;
   const byLayer = [...nodes].sort((a, b) => parent.children.indexOf(a.id) - parent.children.indexOf(b.id));
   const order = opts.ordered ? nodes : byLayer;
@@ -337,7 +341,7 @@ export function ungroupLayers(tx: Transaction, ids: readonly string[]): string[]
 export const ARTBOARD_SIZE = { width: 1440, height: 900 } as const;
 
 /**
- * Add an artboard to a page, in a free spot: a frame that clips its content, white unless `styles` give it a
+ * Add an artboard to a page or a section, in a free spot: a frame that clips its content, white unless `styles` give it a
  * fill. Returns its id and the `paper-gen://` images its styles ask for.
  */
 export function createArtboard(tx: Transaction, rootId: string, opts: { name: string; styles: StyleInput; placer: Placer }): { id: string; generations: string[] } {
@@ -354,5 +358,6 @@ export function createArtboard(tx: Transaction, rootId: string, opts: { name: st
     n.styles.top = `${spot.y}px`;
     if (!n.styles.backgroundColor && !n.styles.background && !n.styles.backgroundImage) n.styles.backgroundColor = '#FFFFFF';
   });
+  if (tx.getNode(rootId)!.isSection) growSection(tx, rootId);
   return { id, generations };
 }

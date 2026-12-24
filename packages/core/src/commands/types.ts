@@ -67,6 +67,11 @@ export type EditorCommand =
   /** Wrap layers in a new frame. styles are applied to the frame; ordered keeps nodeIds order inside it (else layer order). */
   | { type: 'group'; nodeIds: string[]; label?: string; styles?: StyleInput; ordered?: boolean }
   | { type: 'ungroup'; nodeIds: string[] }
+  /**
+   * Add a section to a page (or in another section) with the layers in it that stand there. rect: where, in the
+   * parent's coordinates (default: around the layers). boxes: as in `combine`.
+   */
+  | { type: 'section'; parentId: string; nodeIds: string[]; rect?: Bounds; label?: string; boxes?: Record<string, Bounds> }
   | { type: 'createPage'; name?: string }
   | { type: 'updatePage'; pageId: string; name?: string; icon?: string | null; canvasColor?: string | null; guides?: RulerGuides | null }
   /** A page with everything on it, or a divider. */
@@ -92,6 +97,7 @@ export interface CommandResults {
   combine: { ids: string[] };
   group: { ids: string[] };
   ungroup: { ids: string[] };
+  section: { ids: string[] };
   createPage: { pageId: string };
   duplicatePage: { pageId: string };
   createComment: { threadId: string };

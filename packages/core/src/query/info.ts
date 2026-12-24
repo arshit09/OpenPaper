@@ -2,9 +2,9 @@ import { readSvgPaint } from '../editing/svg-paint.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { displayName, primaryImageUrl } from '../model/labels.ts';
 import type { DocReader } from '../model/transaction.ts';
-import { artboardFrameOf, childrenOf, descendantsBfs, isArtboard, isLocked } from '../model/tree.ts';
+import { artboardFrameOf, canvasItems, childrenOf, descendantsBfs, isLocked, sectionsOf } from '../model/tree.ts';
 import type { LayoutMap, MeasuredBox, NodeRecord, PageListItem } from '../model/types.ts';
-import { FREEFORM_DISPLAY, isFreeform } from '../model/layout.ts';
+import { FREEFORM_DISPLAY, isCanvas, isFreeform } from '../model/layout.ts';
 import { pxValue } from '../styles/css.ts';
 import { filterTokens, tokenCssName } from '../tokens/tokens.ts';
 import { formatPath } from '../vector/path.ts';
@@ -40,7 +40,7 @@ function explicitOffset(reader: DocReader, node: NodeRecord): { x: number; y: nu
     if (!(node.styles.position === 'absolute' && parent)) return null;
   }
   if (TRANSFORM_KEYS.some((k) => node.styles[k] && node.styles[k] !== 'none')) return null;
-  const isTop = parent?.component === 'PageRoot';
+  const isTop = isCanvas(parent);
   const left = pxValue(node.styles.left ?? (isTop ? '0px' : undefined));
   const top = pxValue(node.styles.top ?? (isTop ? '0px' : undefined));
   if (left === null || top === null) return null;
@@ -112,7 +112,8 @@ export interface BasicInfoOptions {
 export function basicInfo(reader: DocReader, opts: BasicInfoOptions) {
   const page = reader.getPage(opts.pageId)!;
   const root = reader.getNode(page.rootId)!;
-  const artboards = childrenOf(reader, root).filter((n) => isArtboard(reader, n));
+  const artboards = canvasItems(reader, root);
+  const sections = sectionsOf(reader, root);
   const shown = artboards.slice(0, LIMITS.artboards);
   const out: Record<string, unknown> = {
     fileName: reader.fileName,
@@ -133,9 +134,22 @@ export function basicInfo(reader: DocReader, opts: BasicInfoOptions) {
         height: size.height,
         worldX: pos.worldX,
         worldY: pos.worldY,
+        // OpenPaper extension: the section it stands in.
+        ...(n.parentId !== root.id ? { sectionId: n.parentId } : {}),
       };
     }),
   };
+  if (sections.length) {
+    out.sections = sections.slice(0, LIMITS.artboards).map((n) => ({
+      id: n.id,
+      name: displayName(n),
+      childCount: n.children.length,
+      ...sizeOf(n, opts.layout),
+      worldX: positionOf(reader, n, opts.layout).worldX,
+      worldY: positionOf(reader, n, opts.layout).worldY,
+      ...(n.parentId !== root.id ? { sectionId: n.parentId } : {}),
+    }));
+  }
   if (artboards.length > LIMITS.artboards) {
     out.truncated = true;
     out.truncatedMessage = `Showing first ${LIMITS.artboards} of ${artboards.length} artboards`;
@@ -173,6 +187,7 @@ export function selectionInfo(reader: DocReader, ids: string[], layout: LayoutMa
         artboardName: board ? displayName(board) : null,
         parentId: n.parentId,
         childCount: n.children.length,
+        ...(n.isSection ? { isSection: true } : {}),
       };
     }),
     count: nodes.length,
@@ -207,6 +222,7 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
     artboardId: board?.id ?? null,
     textContent: node.component === 'Text' ? (node.textValue ?? '') : null,
   };
+  if (node.isSection) out.isSection = true;
   // OpenPaper extension: mixed styles inside the text (set them with set_text_content runs).
   if (node.component === 'Text' && node.textRuns?.length) out.textRuns = node.textRuns;
   if (childIds.length > LIMITS.children) {
@@ -248,7 +264,7 @@ export function childrenInfo(reader: DocReader, node: NodeRecord, layout: Layout
   const out: Record<string, unknown> = {
     children: kids.slice(0, LIMITS.children).map((c) => {
       const pos = positionOf(reader, c, layout);
-      return { id: c.id, name: displayName(c), component: c.component, childCount: c.children.length, ...pos };
+      return { id: c.id, name: displayName(c), component: c.component, childCount: c.children.length, ...(c.isSection ? { isSection: true } : {}), ...pos };
     }),
     count: kids.length,
   };
@@ -261,7 +277,7 @@ export function childrenInfo(reader: DocReader, node: NodeRecord, layout: Layout
 
 /**
  * Indented text summary of a subtree:
- *   `«indent»«component» "«name»" («id») «W»×«H»[ "«text»"][ [hidden]]`
+ *   `«indent»«component» "«name»" («id») «W»×«H»[ "«text»"][ [section]][ [hidden]]`
  */
 export function treeSummary(reader: DocReader, root: NodeRecord, depthInput: number | undefined, layout: LayoutMap | null) {
   const depth = Math.min(10, Math.max(1, depthInput ?? 3));
@@ -279,7 +295,7 @@ export function treeSummary(reader: DocReader, root: NodeRecord, depthInput: num
     const indent = '  '.repeat(level);
     const size = sizeOf(node, layout);
     const text = node.component === 'Text' && node.textValue ? ` "${node.textValue.slice(0, 60)}"` : '';
-    const hidden = node.isVisible ? '' : ' [hidden]';
+    const hidden = `${node.isSection ? ' [section]' : ''}${node.isVisible ? '' : ' [hidden]'}`;
     lines.push(`${indent}${node.component} "${displayName(node)}" (${node.id}) ${fmt(size.width)}×${fmt(size.height)}${text}${hidden}`);
     const kids = childrenOf(reader, node);
     if (!kids.length) return;
@@ -305,12 +321,11 @@ export function treeSummary(reader: DocReader, root: NodeRecord, depthInput: num
 export function computedStyles(reader: DocReader, node: NodeRecord): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(node.styles)) if (v !== undefined && v !== null && v !== '') out[k] = v;
-  if (out.display === FREEFORM_DISPLAY) {
-    delete out.display;
-    out.position ??= 'relative';
-  }
+  const freeform = out.display === FREEFORM_DISPLAY;
+  if (freeform) delete out.display;
   const parent = node.parentId ? reader.getNode(node.parentId) : undefined;
   if (parent && parent.component !== 'PageRoot' && isFreeform(parent)) out.position ??= 'absolute';
+  if (freeform) out.position ??= 'relative';
   if (!node.isVisible) out.display = 'none';
   return out;
 }

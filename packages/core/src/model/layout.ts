@@ -2,7 +2,7 @@ import { pxValue } from '../styles/css.ts';
 import type { NodeRecord } from './types.ts';
 
 /**
- * How layers are laid out. A layer sits on the infinite canvas (its parent is a PageRoot), in a freeform frame
+ * How layers are laid out. A layer sits on the infinite canvas (its parent is a PageRoot or a section), in a freeform frame
  * (children placed by left/top), or in normal flow. Rendering, export, editing and the editor all read these
  * rules from here.
  */
@@ -10,16 +10,21 @@ import type { NodeRecord } from './types.ts';
 /** Sentinel display value for "freeform" containers (children positioned absolutely). */
 export const FREEFORM_DISPLAY = '*';
 
+/** The infinite canvas (a page), or a section of it: what is placed on it are artboards and sections, not parts of a design. */
+export function isCanvas(node: NodeRecord | undefined): boolean {
+  return !!node && (node.component === 'PageRoot' || !!node.isSection);
+}
+
 export function isFreeform(node: NodeRecord): boolean {
   return node.component === 'PageRoot' || node.styles.display === FREEFORM_DISPLAY;
 }
 
-/** How a node's parent lays it out: canvas root, freeform frame, normal flow, or none. */
+/** How a node's parent lays it out: the canvas (a page or a section), freeform frame, normal flow, or none. */
 export type ParentKind = 'root' | 'freeform' | 'flow' | 'none';
 
 export function parentKindOf(parent: NodeRecord | undefined): ParentKind {
   if (!parent) return 'none';
-  if (parent.component === 'PageRoot') return 'root';
+  if (isCanvas(parent)) return 'root';
   return isFreeform(parent) ? 'freeform' : 'flow';
 }
 

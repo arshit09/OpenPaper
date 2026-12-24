@@ -53,6 +53,7 @@ const CURSORS: Record<string, string> = {
   hand: 'grab',
   scale: 'default',
   frame: 'crosshair',
+  section: 'crosshair',
   rectangle: 'crosshair',
   ellipse: 'crosshair',
   line: 'crosshair',

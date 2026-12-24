@@ -231,6 +231,16 @@ export function chainOf(doc: PaperDocument, id: string): NodeRecord[] {
   return chain;
 }
 
+/** The chain without the sections around the artboard: they are part of the canvas, not of the design. */
+function designChain(doc: PaperDocument, id: string): NodeRecord[] {
+  return chainOf(doc, id).filter((n) => !n.isSection);
+}
+
+/** Ids of what stands on a page's canvas, sections before what is in them. */
+export function onCanvas(doc: PaperDocument, ids: readonly string[]): string[] {
+  return ids.flatMap((id) => (doc.nodes[id]?.isSection ? [id, ...onCanvas(doc, doc.nodes[id].children)] : [id]));
+}
+
 function isLockedChain(chain: NodeRecord[]): boolean {
   return chain.some((n) => n.isLocked);
 }
@@ -241,6 +251,7 @@ function isLockedChain(chain: NodeRecord[]): boolean {
  *  - otherwise keep the current selection depth: a sibling of the selection when the
  *    hit is inside the selection's parent, else the artboard's direct child (or the
  *    artboard itself when clicking its own background).
+ * A section is only picked by its own background.
  */
 export function pickTarget(clientX: number, clientY: number, deep: boolean): string | null {
   const s = getState();
@@ -250,8 +261,8 @@ export function pickTarget(clientX: number, clientY: number, deep: boolean): str
   if (!stack.length) return null;
   const hit = stack.find((id) => !isLockedChain(chainOf(doc, id)));
   if (!hit) return null;
-  const chain = chainOf(doc, hit); // [hit … artboard]
-  if (deep) return hit;
+  if (deep || doc.nodes[hit]!.isSection) return hit;
+  const chain = designChain(doc, hit); // [hit … artboard]
 
   // Stay at the depth of the current selection when possible.
   for (const selectedId of s.selection) {
@@ -275,7 +286,8 @@ export function drillTarget(clientX: number, clientY: number): string | null {
   if (!doc) return null;
   const hit = hitStack(clientX, clientY).find((id) => doc.nodes[id]);
   if (!hit) return null;
-  const chain = chainOf(doc, hit);
+  if (doc.nodes[hit]!.isSection) return hit;
+  const chain = designChain(doc, hit);
   const current = s.selection[0];
   const idx = current ? chain.findIndex((n) => n.id === current) : -1;
   if (idx > 0) return chain[idx - 1]!.id;

@@ -63,6 +63,7 @@ export const TOOL_GROUPS: ReadonlyArray<{ title: string; tools: readonly string[
       'delete_nodes',
       'group_nodes',
       'ungroup_nodes',
+      'create_section',
       'combine_shapes',
       'set_vector_paths',
       'set_node_properties',
@@ -106,6 +107,7 @@ export const TOOL_GROUPS: ReadonlyArray<{ title: string; tools: readonly string[
 export const SUMMARIES: Readonly<Record<string, string>> = {
   write_html: 'Turn HTML into design layers, inside a node or in its place.',
   finish_working_on_nodes: 'Say you are done with nodes, so the editor stops showing you at work on them.',
+  create_section: 'Add a named area of the canvas that keeps artboards together.',
   combine_shapes: 'Join, cut or flatten shapes into one SVG layer.',
   set_vector_paths: 'Change the outlines of the shapes in an SVG layer.',
   set_node_properties: 'Hide, show, lock, unlock or scale layers; set layout guides, vector colors and playback.',

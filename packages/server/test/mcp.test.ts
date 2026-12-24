@@ -49,7 +49,7 @@ describe('OpenPaper MCP server', () => {
 
   it('lists Paper-compatible tools and instructions', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(70);
+    expect(tools).toHaveLength(71);
     const names = tools.map((t) => t.name);
     for (const n of ['write_html', 'create_artboard', 'get_screenshot', 'get_jsx', 'finish_working_on_nodes', 'find_nodes', 'set_tokens', 'create_folder', 'move_resources', 'archive_resources', 'unarchive_resources']) {
       expect(names).toContain(n);
@@ -420,6 +420,38 @@ describe('OpenPaper features through MCP', () => {
     await call('update_pages', { fileId, updates: [{ pageId: page.pageId, guides: null }] });
     expect(body(await call('get_basic_info', { fileId })).guides).toBeUndefined();
     await call('delete_nodes', { fileId, nodeIds: [stageId] });
+  });
+
+  it('keeps artboards together in a section', async () => {
+    const board = async (name: string, more = {}) => body(await call('create_artboard', { fileId, name, styles: { width: '200px', height: '100px' }, ...more }));
+    const a = await board('Sign in');
+    const section = body(await call('create_section', { fileId, name: 'Login', nodeIds: [a.id], styles: { backgroundColor: '#E8F1FF' } }));
+    expect(section).toMatchObject({ name: 'Login', width: 280, height: 180, childIds: [a.id], worldX: a.worldX - 40, worldY: a.worldY - 40 });
+
+    const b = await board('Sign up', { sectionId: section.id });
+    expect(b).toMatchObject({ worldX: a.worldX + 240, worldY: a.worldY });
+    const loose = await board('Reset');
+    const moved = body(await call('move_nodes', { fileId, moves: [{ nodeId: loose.id, parentId: section.id }, { nodeId: section.id, parentId: boardId }] }));
+    expect(moved.moves).toHaveLength(1);
+    expect(moved.errors[0].error).toMatch(/section/);
+    const copy = body(await call('duplicate_nodes', { fileId, nodes: [{ id: b.id }] })).duplicatedNodes[0];
+
+    const info = body(await call('get_basic_info', { fileId }));
+    const inside = info.artboards.filter((x: any) => x.sectionId === section.id);
+    expect(inside.map((x: any) => x.id).sort()).toEqual([a.id, b.id, loose.id, copy.newId].sort());
+    const held = info.sections.find((x: any) => x.id === section.id);
+    for (const x of inside) {
+      expect(x.worldX - held.worldX).toBeGreaterThanOrEqual(40);
+      expect(held.worldX + held.width - x.worldX - x.width).toBeGreaterThanOrEqual(40);
+      expect(held.worldY + held.height - x.worldY - x.height).toBeGreaterThanOrEqual(40);
+      for (const y of inside) if (x !== y) expect(Math.abs(x.worldX - y.worldX) >= 240 || Math.abs(x.worldY - y.worldY) >= 140).toBe(true);
+    }
+    expect((await call('create_section', { fileId, nodeIds: [section.id, boardId, 'nope'] })).isError).toBe(true);
+    expect((await call('create_artboard', { fileId, name: 'X', sectionId: a.id, styles: { width: '10px', height: '10px' } })).isError).toBe(true);
+
+    const out = body(await call('ungroup_nodes', { fileId, nodeIds: [section.id] })).childIds;
+    expect(body(await call('get_node_info', { fileId, nodeId: a.id }))).toMatchObject({ worldX: a.worldX, worldY: a.worldY });
+    await call('delete_nodes', { fileId, nodeIds: out });
   });
 
   it('combines shapes and changes their paths', async () => {

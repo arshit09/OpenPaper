@@ -20,7 +20,7 @@ import {
 } from '@openpaper/core';
 import type { ConnectionState } from '../sync/client.ts';
 
-export type Tool = 'select' | 'hand' | 'scale' | 'frame' | 'rectangle' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'star' | 'text' | 'pen' | 'pencil' | 'comment';
+export type Tool = 'select' | 'hand' | 'scale' | 'frame' | 'section' | 'rectangle' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'star' | 'text' | 'pen' | 'pencil' | 'comment';
 
 /** Move and Scale both pick and drag layers; they differ in what the handles do. */
 export const picksLayers = (tool: Tool) => tool === 'select' || tool === 'scale';

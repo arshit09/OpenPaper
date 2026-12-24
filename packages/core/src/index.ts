@@ -24,6 +24,7 @@ export * from './editing/placement.ts';
 export * from './editing/styles.ts';
 export * from './editing/layers.ts';
 export * from './editing/scale.ts';
+export * from './editing/sections.ts';
 export * from './editing/svg-paint.ts';
 export * from './editing/shapes.ts';
 export * from './vector/index.ts';

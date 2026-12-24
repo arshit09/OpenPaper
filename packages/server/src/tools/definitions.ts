@@ -20,7 +20,7 @@ import {
   updatePages,
 } from './file-tools.ts';
 import { redo, undo } from './history-tools.ts';
-import { groupNodes, setNodeProperties, ungroupNodes } from './layer-tools.ts';
+import { createSectionTool, groupNodes, setNodeProperties, ungroupNodes } from './layer-tools.ts';
 import { addLiveSite, listLiveSites, removeLiveSite, updateLiveSite } from './site-tools.ts';
 import { findNodes, getBasicInfo, getChildren, getComputedStyles, getFillImage, getFontFamilyInfo, getJsx, getNodeInfo, getScreenshot, getSelection, getTreeSummary } from './read-tools.ts';
 import { updateShader } from './shader-tools.ts';
@@ -92,6 +92,7 @@ export const TOOLS: readonly Tool[] = [
   deletePages,
   groupNodes,
   ungroupNodes,
+  createSectionTool,
   combineShapesTool,
   setVectorPaths,
   setNodeProperties,

@@ -1,6 +1,7 @@
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
 import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
 import { scaleLayer } from '../editing/scale.ts';
+import { createSection, settleInSection } from '../editing/sections.ts';
 import { combineShapes, editVector, flattenLayers } from '../editing/shapes.ts';
 import { setSvgPaint } from '../editing/svg-paint.ts';
 import { addComment, localAuthor, replyToComment, setCommentStatus } from '../editing/comments.ts';
@@ -11,7 +12,8 @@ import { setShaderFrames, updateShader } from '../editing/shaders.ts';
 import { applyStyles } from '../editing/styles.ts';
 import { createToken, deleteToken, updateToken } from '../editing/tokens.ts';
 import { createSubtree } from '../model/ops.ts';
-import { pageIdOfNode, pageRootOfNode } from '../model/tree.ts';
+import { isCanvas } from '../model/layout.ts';
+import { canvasOf, pageIdOfNode, pageRootOfNode } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
 import type { CommandResult, EditorCommand } from './types.ts';
 
@@ -35,8 +37,10 @@ type Spec<C extends EditorCommand> = {
 
 type Specs = { [T in EditorCommand['type']]: Spec<Extract<EditorCommand, { type: T }>> };
 
-/** Places layers new on the canvas that `nodeId` is on, in the part of the page the user sees. */
+/** Places new layers on the canvas that `nodeId` is or is on: in that section, or in the part of the page the user sees. */
 function canvasPlacer(tx: Transaction, nodeId: string, ctx: CommandContext): Placer | undefined {
+  const canvas = canvasOf(tx, nodeId);
+  if (canvas?.isSection) return placer(tx, canvas.id);
   const root = pageRootOfNode(tx, nodeId);
   if (!root) return undefined;
   const pageId = pageIdOfNode(tx, root.id);
@@ -128,8 +132,10 @@ const COMMANDS: Specs = {
     label: 'Move',
     run(tx, cmd) {
       for (const m of cmd.moves) {
+        const from = tx.getNode(m.nodeId)?.parentId;
         moveLayer(tx, m.nodeId, { parentId: m.parentId, index: m.index });
         if (m.styles) applyStyles(tx, m.nodeId, m.styles);
+        else if (from !== m.parentId) settleInSection(tx, m.nodeId);
       }
       return {};
     },
@@ -143,8 +149,9 @@ const COMMANDS: Specs = {
         const src = tx.getNode(id);
         if (!src?.parentId) continue;
         const place = cmd.place?.[id];
-        if (!placers.has(src.parentId)) placers.set(src.parentId, canvasPlacer(tx, src.parentId, ctx));
-        ids.push(duplicateLayer(tx, id, { parentId: place?.parentId, index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(src.parentId) }).rootId);
+        const parentId = place?.parentId ?? src.parentId;
+        if (!placers.has(parentId)) placers.set(parentId, canvasPlacer(tx, parentId, ctx));
+        ids.push(duplicateLayer(tx, id, { parentId: place?.parentId, index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(parentId) }).rootId);
       }
       return { ids };
     },
@@ -228,6 +235,12 @@ const COMMANDS: Specs = {
   ungroup: {
     label: 'Ungroup',
     run: (tx, cmd) => ({ ids: ungroupLayers(tx, cmd.nodeIds) }),
+  },
+  section: {
+    label: 'Section',
+    run: (tx, cmd, ctx) => ({
+      ids: [createSection(tx, cmd.parentId, { nodeIds: cmd.nodeIds, rect: cmd.rect, label: cmd.label, boxes: cmd.boxes, placer: canvasPlacer(tx, cmd.parentId, ctx) })],
+    }),
   },
   createPage: {
     label: 'Add page',

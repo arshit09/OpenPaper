@@ -1,7 +1,7 @@
 import { importHtml, type ImportOptions } from '../html/import.ts';
 import { cleanSvgMarkup } from '../html/svg.ts';
 import { mergeKeyframes } from '../animation/keyframes.ts';
-import { isFreeform } from '../model/layout.ts';
+import { isCanvas, isFreeform } from '../model/layout.ts';
 import { canHaveChildren, moveNode, OpError } from '../model/ops.ts';
 import { displayName } from '../model/labels.ts';
 import { pxValue } from '../styles/css.ts';
@@ -9,6 +9,7 @@ import type { Transaction } from '../model/transaction.ts';
 import type { KeyframesRecord } from '../model/types.ts';
 import { insertImported, type InsertResult } from './insert.ts';
 import { FALLBACK_SIZE, type Placer } from './placement.ts';
+import { growSection } from './sections.ts';
 
 /** HTML to turn into layers, with the URLs it uses already resolved (see collectImageUrls / collectMediaUrls). */
 export interface HtmlSource {
@@ -64,7 +65,7 @@ export function insertHtml(tx: Transaction, src: HtmlSource, target: HtmlTarget,
   }
 
   const parent = 'into' in target ? node : tx.getNode(node.parentId!)!;
-  const onCanvas = parent.component === 'PageRoot';
+  const onCanvas = isCanvas(parent);
   let spots: Array<{ x: number; y: number }> | null = null;
   if (opts.at && onCanvas) spots = roots.map(() => ({ ...opts.at! }));
   else if (opts.at) {
@@ -91,6 +92,7 @@ export function insertHtml(tx: Transaction, src: HtmlSource, target: HtmlTarget,
       : undefined,
     keyframes: { list: imported.keyframes, mode: opts.keyframes },
   });
+  if (parent.isSection && !opts.at) growSection(tx, parent.id);
   if ('into' in target && target.index !== undefined) result.topLevelIds.forEach((id, i) => moveNode(tx, id, parent.id, target.index! + i));
   return { ...result, keyframesDefined, warnings };
 }

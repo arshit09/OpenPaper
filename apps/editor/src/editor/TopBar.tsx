@@ -25,6 +25,7 @@ import {
   CirclePause,
   CirclePlay,
   GitBranch,
+  PanelTop,
 } from 'lucide-react';
 import { camera, useEditor, setAnimationsPaused, setState, type Tool } from '../state/store.ts';
 import { Menu, type MenuEntry } from '../ui/Menu.tsx';
@@ -51,7 +52,10 @@ const TOOL_GROUPS: ToolButton[][] = [
     { id: 'scale', label: 'Scale', key: 'K', icon: Scaling },
   ],
   [{ id: 'hand', label: 'Hand', key: 'H', icon: Hand }],
-  [{ id: 'frame', label: 'Frame', key: 'F', icon: Frame }],
+  [
+    { id: 'frame', label: 'Frame', key: 'F', icon: Frame },
+    { id: 'section', label: 'Section', key: 'Shift+S', icon: PanelTop },
+  ],
   [
     { id: 'rectangle', label: 'Rectangle', key: 'R', icon: Square },
     { id: 'ellipse', label: 'Ellipse', key: 'O', icon: Circle },

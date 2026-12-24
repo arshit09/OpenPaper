@@ -73,6 +73,8 @@ export function applyStyles(tx: Transaction, nodeId: string, input: StyleInput):
       if (value !== null && !(prop === 'transform' && value === 'none')) s[prop] = value;
     }
     const normalized = normalizeNodeStyles(s, { isText: n.component === 'Text', isSvg: n.component === 'SVG', isReplaced: n.component === 'SVG' });
+    // A section never lays out what is in it.
+    if (n.isSection && normalized.display !== FREEFORM_DISPLAY) normalized.display = FREEFORM_DISPLAY;
     const removed = stripInertStyles(normalized, parent?.component === 'PageRoot' ? FREEFORM_DISPLAY : parent?.styles.display, n.component === 'Text');
     ignored = removed.filter((k) => k in input);
     n.styles = normalized;

@@ -1,5 +1,6 @@
 import { scopeSvgIds } from '../html/svg.ts';
 import { displayName } from '../model/labels.ts';
+import { isFreeform } from '../model/layout.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
 import { computedStyles } from '../query/info.ts';
@@ -37,6 +38,7 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
       // Canvas position is not part of the copied design.
       for (const k of ['left', 'top', 'right', 'bottom']) delete styles[k];
       if (styles.position === 'absolute') delete styles.position;
+      if (isFreeform(node)) styles.position ??= 'relative';
     }
     for (const [k, v] of Object.entries(styles)) {
       if (v.includes('url(')) styles[k] = v.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (_m, _q, u: string) => `url("${resolve(u)}")`);
@@ -70,10 +72,10 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
       return `${indent}<x-embed${name}${style}>${node.html}</x-embed>`;
     }
     const kids = node.children.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n);
-    const tag = node.component === 'Rectangle' ? ' paper-node="Rectangle"' : '';
+    const tag = node.component === 'Rectangle' ? ' paper-node="Rectangle"' : node.isSection ? ' paper-node="Section"' : '';
     if (!kids.length) return `${indent}<div${name}${tag}${style}></div>`;
     const inner = kids.map((k) => emit(k, false, indent + '  ')).join('\n');
-    return `${indent}<div${name}${style}>\n${inner}\n${indent}</div>`;
+    return `${indent}<div${name}${tag}${style}>\n${inner}\n${indent}</div>`;
   };
   const roots = ids.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n && n.component !== 'PageRoot');
   const html = roots.map((n) => emit(n, true, '')).join('\n');

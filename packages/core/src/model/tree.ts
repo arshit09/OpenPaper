@@ -1,4 +1,5 @@
 import { pageIdFromRootId } from './ids.ts';
+import { isCanvas } from './layout.ts';
 import type { DocReader } from './transaction.ts';
 import type { NodeRecord, PaperDocument } from './types.ts';
 
@@ -34,10 +35,21 @@ export function pageRootOfNode(reader: DocReader, nodeId: string): NodeRecord | 
   return null;
 }
 
-/** True when the node is a top-level frame on a page (an artboard). */
+/** The page root or section a node stands on or is a part of something on (the node itself when it is one). */
+export function canvasOf(reader: DocReader, nodeId: string): NodeRecord | null {
+  let node = reader.getNode(nodeId);
+  let guard = 0;
+  while (node && guard++ < MAX_DEPTH) {
+    if (isCanvas(node)) return node;
+    node = node.parentId ? reader.getNode(node.parentId) : undefined;
+  }
+  return null;
+}
+
+/** True when the node is a top-level frame on a page or in a section of it (an artboard). Sections themselves are not. */
 export function isArtboard(reader: DocReader, node: NodeRecord | undefined): boolean {
-  if (!node || !node.parentId || node.component === 'PageRoot') return false;
-  return reader.getNode(node.parentId)?.component === 'PageRoot';
+  if (!node || !node.parentId || node.component === 'PageRoot' || node.isSection) return false;
+  return isCanvas(reader.getNode(node.parentId));
 }
 
 /** The artboard containing the node (the node itself when it is an artboard). */
@@ -55,8 +67,18 @@ export function artboardOf(reader: DocReader, nodeId: string): NodeRecord | null
 /** The artboard containing a node; null for artboards themselves and page-level items. */
 export function artboardFrameOf(reader: DocReader, node: NodeRecord): NodeRecord | null {
   const parent = node.parentId ? reader.getNode(node.parentId) : undefined;
-  if (!parent || parent.component === 'PageRoot') return null;
+  if (!parent || isCanvas(parent)) return null;
   return artboardOf(reader, node.id);
+}
+
+/** What stands on a page's canvas, in layer order: its artboards and loose layers, those in sections included. */
+export function canvasItems(reader: DocReader, canvas: NodeRecord): NodeRecord[] {
+  return childrenOf(reader, canvas).flatMap((n) => (n.isSection ? canvasItems(reader, n) : [n]));
+}
+
+/** The sections on a page, outer ones before the ones in them. */
+export function sectionsOf(reader: DocReader, canvas: NodeRecord): NodeRecord[] {
+  return childrenOf(reader, canvas).flatMap((n) => (n.isSection ? [n, ...sectionsOf(reader, n)] : []));
 }
 
 /** Ancestors from parent up to (and including) the PageRoot. */

@@ -282,10 +282,11 @@ export function Inspector() {
   const parent = first.parentId ? doc.nodes[first.parentId] : undefined;
   const pk = parentKindOf(parent);
   const positioned = pk === 'root' || pk === 'freeform' || first.styles.position === 'absolute';
-  const allFrames = nodes.every((n) => n.component === 'Frame');
+  // Sections hold artboards rather than lay them out.
+  const allFrames = nodes.every((n) => n.component === 'Frame' && !n.isSection);
   const allSameShader = first.component.startsWith('Shader') && nodes.every((n) => n.component === first.component);
   const allVectors = nodes.every((n) => n.component === 'SVG');
-  const isArtboard = nodes.length === 1 && pk === 'root' && first.component === 'Frame';
+  const isArtboard = nodes.length === 1 && pk === 'root' && first.component === 'Frame' && !first.isSection;
   const anyText = nodes.some((n) => n.component === 'Text');
   const display = common(nodes, 'display');
   const dir = common(nodes, 'flexDirection');
@@ -299,7 +300,7 @@ export function Inspector() {
         <div className="op-truncate" style={{ fontWeight: 600 }} title={nodes.length === 1 ? fullName(first) : undefined}>
           {nodes.length === 1 ? displayName(first) : `${nodes.length} layers`}
         </div>
-        <div className="op-label op-truncate">{nodes.length === 1 ? first.component : 'Mixed selection'}</div>
+        <div className="op-label op-truncate">{nodes.length === 1 ? (first.isSection ? 'Section' : first.component) : 'Mixed selection'}</div>
         <ArrangeRow nodes={nodes} />
         <CombineRow nodes={nodes} />
       </div>

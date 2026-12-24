@@ -20,7 +20,7 @@ import {
   VectorSquare,
   X,
 } from 'lucide-react';
-import { findFreeSpot, FREEFORM_DISPLAY, pxValue, readSvgPaint, type LayoutGuide, type NodeRecord, type SvgPaintPatch } from '@openpaper/core';
+import { findFreeSpot, FREEFORM_DISPLAY, isCanvas, pxValue, readSvgPaint, type LayoutGuide, type NodeRecord, type SvgPaintPatch } from '@openpaper/core';
 import { camera, setState, useEditor } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { Select } from '../../ui/Select.tsx';
@@ -53,7 +53,7 @@ const ARRANGE: Array<{ id: string; icon: typeof Plus; needs: 'one' | 'placed' | 
 export function ArrangeRow({ nodes }: { nodes: NodeRecord[] }) {
   const doc = useEditor((s) => s.doc);
   const placed = nodes.filter((n) => !n.isLocked && isPositioned(n));
-  const alone = nodes.length === 1 && doc?.nodes[nodes[0]!.parentId ?? '']?.component === 'PageRoot';
+  const alone = nodes.length === 1 && isCanvas(doc?.nodes[nodes[0]!.parentId ?? '']);
   const can = {
     one: nodes.some((n) => !n.isLocked),
     placed: placed.length > 0 && !alone,

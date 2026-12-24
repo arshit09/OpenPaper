@@ -57,6 +57,8 @@ export interface NodeRecord {
   props?: ShaderProps;
   /** Frames: columns, rows and grids drawn over the frame to line layers up with. Never rendered or exported. */
   layoutGuides?: LayoutGuide[];
+  /** A section: an area of the canvas that holds artboards. Only on the page itself or in another section. */
+  isSection?: true;
 }
 
 /** A layout guide on a frame: columns or rows that share its width or height equally, or a square grid. Sizes in px. */

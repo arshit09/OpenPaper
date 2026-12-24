@@ -1,4 +1,4 @@
-import { FREEFORM_DISPLAY, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { FREEFORM_DISPLAY, isCanvas, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
 import { camera, getState, isReadOnly, picksLayers, setCamera, setState } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { rememberCopies } from '../copies.ts';
@@ -28,6 +28,7 @@ import {
   hitStack,
   layoutBox,
   pickTarget,
+  rectContains,
   rectsIntersect,
   unionRects,
   viewportRect,
@@ -199,6 +200,8 @@ type Gesture =
       deep: boolean;
       /** What Shift adds a marquee to. */
       additive: string[];
+      /** A section whose background was pressed: a click picks it, a drag is a marquee in it. */
+      section?: string;
     }
   | {
       kind: 'move';
@@ -223,7 +226,7 @@ type Gesture =
   | { kind: 'marquee'; start: Point; additive: string[]; scopeParentId: string | null; deep: Array<{ id: string; rect: Rect }> | null }
   | {
       kind: 'draw';
-      tool: 'frame' | 'rectangle' | 'ellipse' | 'polygon' | 'star' | 'text';
+      tool: 'frame' | 'section' | 'rectangle' | 'ellipse' | 'polygon' | 'star' | 'text';
       start: Point;
       container: Container;
       targets: SnapTargets;
@@ -246,6 +249,8 @@ type Gesture =
       scale: boolean;
       targets: SnapTargets | null;
       result: Map<string, BoxChange> | null;
+      /** What stands in the sections being resized, which stays where it is on the canvas. */
+      held: Array<{ id: string; section: string; x: number; y: number }>;
     }
   | { kind: 'rotate'; items: Array<BoxItem & { own: number }>; center: Point; start: Point; turn: number }
   | { kind: 'radius'; item: BoxItem; corner: number; startX: number; startY: number; from: Radii; to: Radii | null }
@@ -296,7 +301,15 @@ export function startResize(e: PointerEvent, ids: readonly string[], handle: Res
     scale: getState().tool === 'scale',
     targets: home && items.every((i) => i.placed) ? snapTargets(home.node, new Set(ids)) : null,
     result: null,
+    held: getState().tool === 'scale' ? [] : items.filter((i) => i.node.isSection).flatMap(heldIn),
   };
+}
+
+function heldIn(section: BoxItem): Resize['held'] {
+  return section.node.children.flatMap((id) => {
+    const at = layoutBox(id);
+    return at ? [{ id, section: section.id, x: at.x, y: at.y }] : [];
+  });
 }
 
 /** Begin turning layers around their middle. */
@@ -409,6 +422,17 @@ function previewOf(i: BoxItem, c: BoxChange): Record<string, string> {
   return css;
 }
 
+/** Where the layers of a section go in it when its left or top edge moves. */
+function heldStill(g: Resize): Array<{ id: string; left: number; top: number }> {
+  return g.held.flatMap(({ id, section, x, y }) => {
+    const from = g.items.find((i) => i.id === section)!.box;
+    const to = g.result?.get(section);
+    const dx = (to?.left ?? from.x) - from.x;
+    const dy = (to?.top ?? from.y) - from.y;
+    return dx || dy ? [{ id, left: x - dx, top: y - dy }] : [];
+  });
+}
+
 const place = (node: NodeRecord, left: number | undefined, top: number | undefined, unit: (n: number) => string): StyleInput => ({
   ...(left !== undefined ? { left: unit(left), ...(node.styles.right !== undefined ? { right: null } : {}) } : {}),
   ...(top !== undefined ? { top: unit(top), ...(node.styles.bottom !== undefined ? { bottom: null } : {}) } : {}),
@@ -423,10 +447,13 @@ function commitResize(g: Resize) {
     ? command({ type: 'scale', items: changes.map(({ i, c }) => ({ nodeId: i.id, factor: c.factor ?? 1, styles: place(i.node, c.left, c.top, unit(i)) })) })
     : command({
         type: 'updateStyles',
-        updates: changes.map(({ i, c }) => ({
-          nodeIds: [i.id],
-          styles: { ...(c.width !== undefined ? { width: px(c.width) } : {}), ...(c.height !== undefined ? { height: px(c.height) } : {}), ...place(i.node, c.left, c.top, unit(i)) },
-        })),
+        updates: [
+          ...changes.map(({ i, c }) => ({
+            nodeIds: [i.id],
+            styles: { ...(c.width !== undefined ? { width: px(c.width) } : {}), ...(c.height !== undefined ? { height: px(c.height) } : {}), ...place(i.node, c.left, c.top, unit(i)) },
+          })),
+          ...heldStill(g).map(({ id, left, top }) => ({ nodeIds: [id], styles: { left: px(left), top: px(top), right: null, bottom: null } })),
+        ],
       });
   void done.finally(() => setState({ transient: {} }));
 }
@@ -509,12 +536,13 @@ export function onPointerDown(e: PointerEvent) {
   const tool = isReadOnly() ? 'select' : s.tool;
   switch (tool) {
     case 'frame':
+    case 'section':
     case 'rectangle':
     case 'ellipse':
     case 'polygon':
     case 'star':
     case 'text': {
-      const container = containerAt(e.clientX, e.clientY);
+      const container = containerAt(e.clientX, e.clientY, undefined, { sections: tool === 'section' });
       if (!container) return;
       const targets = snapTargets(container.node, new Set());
       const start = drawPoint(world, targets, e);
@@ -557,7 +585,7 @@ export function onPointerDown(e: PointerEvent) {
       if (targetId && !s.selection.includes(targetId)) {
         const node = s.doc.nodes[targetId];
         const parent = node?.parentId ? s.doc.nodes[node.parentId] : undefined;
-        if (node?.component === 'Frame' && node.children.length > 0 && (deep || parent?.component === 'PageRoot')) {
+        if (node?.component === 'Frame' && node.children.length > 0 && (deep || isCanvas(parent))) {
           if (hitStack(e.clientX, e.clientY)[0] === targetId) targetId = null;
         }
       }
@@ -570,6 +598,7 @@ export function onPointerDown(e: PointerEvent) {
         wasSelected: !!targetId && s.selection.includes(targetId),
         deep,
         additive: e.shiftKey ? s.selection : [],
+        ...(picked && !targetId && s.doc.nodes[picked]?.isSection ? { section: picked } : {}),
       };
       // Ctrl+click on a frame's background still picks that frame; only dragging from it is a marquee.
       if (deep && picked && !targetId) {
@@ -631,10 +660,7 @@ export function onPointerMove(e: PointerLike) {
       const scope = gesture.scopeParentId ? doc.nodes[gesture.scopeParentId] : doc.nodes[page.rootId];
       const hits = gesture.deep
         ? gesture.deep.filter((l) => rectsIntersect(l.rect, rect)).map((l) => l.id)
-        : (scope?.children ?? []).filter((id) => {
-            const r = worldRectOf(id);
-            return r && rectsIntersect(r, rect) && !doc.nodes[id]?.isLocked;
-          });
+        : touched(scope?.children ?? [], rect);
       const selection = [...new Set([...gesture.additive, ...hits])];
       // Unchanged most moves: a new array would re-render the panels and overlays for nothing.
       if (selection.length !== s.selection.length || selection.some((id, i) => id !== s.selection[i])) setState({ selection });
@@ -679,7 +705,8 @@ export function onPointerMove(e: PointerLike) {
       const g = gesture;
       const { changes, snap } = resized(g, e);
       g.result = changes;
-      setState({ transient: Object.fromEntries(g.items.map((i) => [i.id, previewOf(i, changes.get(i.id)!)])) });
+      const held = heldStill(g).map(({ id, left, top }) => [id, { left: px(left), top: px(top), right: 'auto', bottom: 'auto' }] as const);
+      setState({ transient: Object.fromEntries([...held, ...g.items.map((i) => [i.id, previewOf(i, changes.get(i.id)!)] as const)]) });
       const only = g.items.length === 1 ? g.items[0]! : null;
       const f = only && g.scale ? changes.get(only.id)?.factor : undefined;
       setGesture({ snap, label: f ? `${Math.round(only!.box.width * f)} × ${Math.round(only!.box.height * f)}` : null });
@@ -736,6 +763,17 @@ function layersInside(): Array<{ id: string; rect: Rect }> {
   return out;
 }
 
+/** What a marquee touches among these layers. A section it doesn't enclose is only where the artboards in it stand. */
+function touched(ids: readonly string[], rect: Rect): string[] {
+  const { nodes } = getState().doc!;
+  return ids.flatMap((id) => {
+    const n = nodes[id];
+    const r = worldRectOf(id);
+    if (!n || !r || n.isLocked || !rectsIntersect(r, rect)) return [];
+    return n.isSection && !rectContains(rect, r) ? touched(n.children, rect) : [id];
+  });
+}
+
 /** One step of dragging layers: into another frame, to another place in a layout, or along what they line up with. */
 function dragMove(g: Move, e: PointerLike) {
   const zoom = camera().zoom;
@@ -749,7 +787,8 @@ function dragMove(g: Move, e: PointerLike) {
   const { home } = g;
   let to = home;
   if (home && !modes.space) {
-    const hit = containerAt(pointer.x, pointer.y, { skip: g.skip, size: g.box, home: home.id });
+    const { nodes } = getState().doc!;
+    const hit = containerAt(pointer.x, pointer.y, { skip: g.skip, size: g.box, home: home.id }, { sections: g.items.some((i) => nodes[i.id]?.isSection) });
     const outer = hit && chainOf(getState().doc!, home.id).some((n) => n.parentId === hit.id);
     // A layer in a layout only trades places while it stays inside its frame: its neighbours would take it in otherwise.
     const within = isFlow(home.node) && !g.items.some((i) => i.placed) && hit && hit.id !== home.id && chainOf(getState().doc!, hit.id).some((n) => n.id === home.id);
@@ -850,6 +889,7 @@ export function onPointerUp(e: PointerEvent) {
       // Plain click on an already-selected node (no drag): narrow selection to it.
       if (g.targetId && g.wasSelected && !g.shift && s.selection.length > 1) setState({ selection: [g.targetId] });
       else if (g.targetId && g.wasSelected && g.shift) setState({ selection: s.selection.filter((id) => id !== g.targetId) });
+      else if (g.section && !g.deep) setState({ selection: [...g.additive.filter((id) => id !== g.section), g.section] });
       return;
     case 'move':
       void (g.clone ? commitClone(g) : commitMove(g));
@@ -1028,8 +1068,8 @@ function scopeParentFor(clientX: number, clientY: number): string | null {
   const doc = s.doc!;
   const hit = hitStack(clientX, clientY).find((id) => doc.nodes[id]);
   if (!hit) return null;
-  const chain = chainOf(doc, hit);
-  const artboard = chain[chain.length - 1];
+  if (doc.nodes[hit]!.isSection) return hit;
+  const artboard = chainOf(doc, hit).findLast((n) => !n.isSection);
   return artboard && artboard.children.length ? artboard.id : null;
 }
 
@@ -1146,6 +1186,7 @@ async function commitClone(g: Move) {
 
 const DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   frame: { w: 400, h: 300 },
+  section: { w: 800, h: 600 },
   rectangle: { w: 100, h: 100 },
   ellipse: { w: 100, h: 100 },
   polygon: { w: 100, h: 87 },
@@ -1164,7 +1205,8 @@ async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
   if (clicked) rect = { x: g.start.x, y: g.start.y, width: def.w, height: def.h };
 
   const container = g.container.node;
-  const isRoot = container.component === 'PageRoot';
+  const isRoot = isCanvas(container);
+  if (g.tool === 'section') return void (await drawSection(g.container, rect));
   if (g.tool === 'polygon' || g.tool === 'star') {
     const box = { x: rect.x, y: rect.y, width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) };
     const svg = g.tool === 'star' ? polygonSvg(box.width, box.height, 5, STAR_INSET) : polygonSvg(box.width, box.height, 3);
@@ -1222,6 +1264,23 @@ async function commitDraw(g: Extract<Gesture, { kind: 'draw' }>) {
   if (!id) return;
   // What is typed after placing text belongs in it, whatever a first letter picked meanwhile.
   setState(g.tool === 'text' ? { selection: [id], tool: 'select', editingTextId: id } : { selection: [id], editingTextId: null });
+}
+
+/** A section takes in what stands completely inside it. */
+async function drawSection(container: Container, rect: Rect) {
+  const doc = getState().doc;
+  const inside = (doc?.nodes[container.id]?.children ?? []).filter((id) => {
+    const r = worldRectOf(id);
+    return r && !doc!.nodes[id]!.isLocked && rectContains(rect, r);
+  });
+  const origin = containerOrigin(container.node);
+  const { ids } = await command<{ ids: string[] }>({
+    type: 'section',
+    parentId: container.id,
+    nodeIds: inside,
+    rect: { x: Math.round(rect.x - origin.x), y: Math.round(rect.y - origin.y), width: Math.round(rect.width), height: Math.round(rect.height) },
+  });
+  if (ids[0]) setState({ selection: ids, editingTextId: null });
 }
 
 async function commitLine(g: Extract<Gesture, { kind: 'line' }>) {

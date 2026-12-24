@@ -602,7 +602,7 @@ function emit(raw: FigmaNode, ctx: Ctx, scope: Scope, parent: ParentLayout, dept
 
   const { kids, scope: childScope } = childrenOf(n, ctx, scope);
   const container = kids.length > 0 || ['FRAME', 'GROUP', 'SECTION', 'SYMBOL', 'INSTANCE', 'COMPONENT_SET'].includes(n.type);
-  const clips = n.type === 'SECTION' || (n.frameMaskDisabled === false && !n.resizeToFit) || (n.type === 'INSTANCE' && n.frameMaskDisabled !== true && !n.resizeToFit);
+  const clips = (n.frameMaskDisabled === false && !n.resizeToFit) || (n.type === 'INSTANCE' && n.frameMaskDisabled !== true && !n.resizeToFit);
   if (container && clips && kids.length) s.overflow = 'hidden';
 
   let childLayout: ParentLayout = { kind: 'free', origin: { x: 0, y: 0 } };
@@ -626,7 +626,7 @@ function emit(raw: FigmaNode, ctx: Ctx, scope: Scope, parent: ParentLayout, dept
     s.position ??= 'relative';
   }
 
-  const tag = n.type === 'RECTANGLE' || n.type === 'ROUNDED_RECTANGLE' || (n.type === 'ELLIPSE' && !kids.length) ? ' paper-node="Rectangle"' : '';
+  const tag = n.type === 'RECTANGLE' || n.type === 'ROUNDED_RECTANGLE' || (n.type === 'ELLIPSE' && !kids.length) ? ' paper-node="Rectangle"' : n.type === 'SECTION' ? ' paper-node="Section"' : '';
   const inner = kids
     .map((k) => emit(k, ctx, childScope, childLayout, depth + 1))
     .filter(Boolean)

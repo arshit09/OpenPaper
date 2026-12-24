@@ -10,6 +10,8 @@ export interface Box {
 }
 
 export const ARTBOARD_PADDING = 80;
+/** Space around and between what is in a section. */
+export const SECTION_PADDING = 40;
 const UNKNOWN_SIZE = 10_000;
 
 function intersects(a: Box, b: Box): boolean {
@@ -24,16 +26,17 @@ function boxAt(x: number, y: number, w: number, h: number): Box {
   return { minX: x, minY: y, maxX: x + w, maxY: y + h };
 }
 
-/** Canvas boxes of a page's top-level nodes (measured when possible). */
+/** Boxes of what is on a page, or in a section of it, in the coordinates of that page or section (measured when possible). */
 export function topLevelBoxes(reader: DocReader, root: NodeRecord, layout: LayoutMap | null, exclude: Set<string> = new Set()): Box[] {
   const boxes: Box[] = [];
+  const origin = originOf(root, layout);
   for (const id of root.children) {
     if (exclude.has(id)) continue;
     const n = reader.getNode(id);
     if (!n) continue;
     const m = layout?.[id];
-    if (m) {
-      boxes.push(boxAt(m.worldX, m.worldY, m.width, m.height));
+    if (m && origin) {
+      boxes.push(boxAt(m.worldX - origin.x, m.worldY - origin.y, m.width, m.height));
       continue;
     }
     const x = pxValue(n.styles.left ?? '0px');
@@ -44,6 +47,13 @@ export function topLevelBoxes(reader: DocReader, root: NodeRecord, layout: Layou
     boxes.push(boxAt(x, y, w, h));
   }
   return boxes;
+}
+
+/** Where a page's or section's own coordinates start on the canvas; null when a section hasn't been measured. */
+function originOf(canvas: NodeRecord, layout: LayoutMap | null | undefined): { x: number; y: number } | null {
+  if (canvas.component === 'PageRoot') return { x: 0, y: 0 };
+  const m = layout?.[canvas.id];
+  return m ? { x: m.worldX, y: m.worldY } : null;
 }
 
 export interface PlacementOptions {
@@ -140,12 +150,14 @@ export function findFreeSpot(obstacles: Box[], w: number, h: number, opts: Place
 /** Size assumed for a layer that has neither measurements nor a width/height style. */
 export const FALLBACK_SIZE = { width: 400, height: 300 } as const;
 
-/** A layer's box on the page: measured when possible, else from its styles. */
-export function boxOf(node: NodeRecord, layout: LayoutMap | null | undefined): { x: number; y: number; width: number; height: number } {
+/** A layer's box on the page or section it stands on: measured when possible, else from its styles. */
+export function boxOf(reader: DocReader, node: NodeRecord, layout: LayoutMap | null | undefined): { x: number; y: number; width: number; height: number } {
   const m = layout?.[node.id];
+  const canvas = node.parentId ? reader.getNode(node.parentId) : undefined;
+  const origin = canvas ? originOf(canvas, layout) : null;
   return {
-    x: m?.worldX ?? pxValue(node.styles.left) ?? 0,
-    y: m?.worldY ?? pxValue(node.styles.top) ?? 0,
+    x: (m && origin ? m.worldX - origin.x : null) ?? pxValue(node.styles.left) ?? 0,
+    y: (m && origin ? m.worldY - origin.y : null) ?? pxValue(node.styles.top) ?? 0,
     width: m?.width ?? pxValue(node.styles.width) ?? FALLBACK_SIZE.width,
     height: m?.height ?? pxValue(node.styles.height) ?? FALLBACK_SIZE.height,
   };
@@ -158,15 +170,21 @@ export interface Placer {
   placed(id: string): void;
 }
 
-/** Places new top-level layers on a page, one after another, so they never land on each other. */
+/** Places new layers on a page (or in a section of it), one after another, so they never land on each other. */
 export function placer(reader: DocReader, rootId: string, opts: { layout?: LayoutMap | null; viewport?: Box | null } = {}): Placer {
   const boxes: Box[] = [];
   const own = new Set<string>();
+  // A section grows to hold what is put in it, so there the view doesn't matter: next to what is already there.
+  const inSection = !!reader.getNode(rootId)?.isSection;
   return {
     spot(w, h, anchor) {
       const root = reader.getNode(rootId);
       const obstacles = [...(root ? topLevelBoxes(reader, root, opts.layout ?? null, own) : []), ...boxes];
-      const spot = findFreeSpot(obstacles, w, h, { viewport: opts.viewport ?? null, anchor: anchor ?? null });
+      const spot = !inSection
+        ? findFreeSpot(obstacles, w, h, { viewport: opts.viewport ?? null, anchor: anchor ?? null })
+        : obstacles.length
+          ? findFreeSpot(obstacles, w, h, { padding: SECTION_PADDING, anchor: anchor ?? null })
+          : { x: SECTION_PADDING, y: SECTION_PADDING };
       boxes.push(boxAt(spot.x, spot.y, w, h));
       return spot;
     },

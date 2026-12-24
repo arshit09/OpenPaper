@@ -1,4 +1,4 @@
-import { figmaToHtml, readFigmaClipboard } from '@openpaper/core';
+import { figmaToHtml, isCanvas, readFigmaClipboard } from '@openpaper/core';
 import { getState, setState, toast } from '../../state/store.ts';
 import { client, command } from '../../sync/session.ts';
 import { zoomToFit } from '../canvas/Canvas.tsx';
@@ -15,7 +15,7 @@ export async function pasteFigma(html: string, target: string): Promise<void> {
   const s = getState();
   const parent = s.doc?.nodes[target];
   if (!parent) return;
-  const onCanvas = parent.component === 'PageRoot';
+  const onCanvas = isCanvas(parent);
   let converted: ReturnType<typeof figmaToHtml>;
   try {
     const clip = readFigmaClipboard(html);

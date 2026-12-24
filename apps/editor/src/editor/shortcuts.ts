@@ -80,6 +80,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'tool-hand', group: 'Tools', label: 'Hand', keys: ['H'], run: tool('hand') },
   { id: 'tool-scale', group: 'Tools', label: 'Scale (layers and everything in them)', keys: ['K'], run: tool('scale') },
   { id: 'tool-frame', group: 'Tools', label: 'Frame', keys: ['F', 'A'], run: tool('frame') },
+  { id: 'tool-section', group: 'Tools', label: 'Section', keys: ['Shift+S'], run: tool('section') },
   { id: 'tool-rectangle', group: 'Tools', label: 'Rectangle', keys: ['R'], run: tool('rectangle') },
   { id: 'tool-ellipse', group: 'Tools', label: 'Ellipse', keys: ['O'], run: tool('ellipse') },
   { id: 'tool-line', group: 'Tools', label: 'Line', keys: ['L'], run: tool('line') },
