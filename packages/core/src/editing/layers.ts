@@ -214,8 +214,8 @@ export function duplicateLayer(tx: Transaction, id: string, opts: DuplicateOptio
   if (opts.styles) applyStyles(tx, copy.rootId, opts.styles);
   else if (isCanvas(parent) && opts.placer) {
     const b = boxOf(tx, src, opts.layout);
-    const spot = opts.placer.spot(b.width, b.height, { minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
     opts.placer.placed(copy.rootId);
+    const spot = opts.placer.spot(b.width, b.height, { minX: b.x, minY: b.y, maxX: b.x + b.width, maxY: b.y + b.height });
     patchStyles(tx, copy.rootId, { left: `${spot.x}px`, top: `${spot.y}px` });
     if (parent.isSection) growSection(tx, parent.id);
   } else if (opts.offset && (isFreeform(parent) || src.styles.position === 'absolute')) {

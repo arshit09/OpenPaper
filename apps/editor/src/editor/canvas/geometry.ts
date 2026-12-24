@@ -241,6 +241,27 @@ export function onCanvas(doc: PaperDocument, ids: readonly string[]): string[] {
   return ids.flatMap((id) => (doc.nodes[id]?.isSection ? [id, ...onCanvas(doc, doc.nodes[id].children)] : [id]));
 }
 
+const OPEN_SIZE = (v: string | undefined) => !/^[\d.]+px$/.test(v ?? '');
+
+/**
+ * The boxes of what stands on the canvas, for finding a free spot there: only the browser knows how big a layer
+ * is that takes the size of what is in it. Undefined when the styles say it all. `also`: another layer to measure.
+ */
+export function canvasBoxes(also?: string): Record<string, Rect> | undefined {
+  const { doc, pageId } = getState();
+  const root = doc && pageId ? doc.nodes[doc.pages[pageId]?.rootId ?? ''] : undefined;
+  if (!doc || !root) return undefined;
+  const open = (id: string) => OPEN_SIZE(doc.nodes[id]?.styles.width) || OPEN_SIZE(doc.nodes[id]?.styles.height);
+  const ids = [...onCanvas(doc, root.children), ...(also ? [also] : [])];
+  if (!ids.some(open)) return undefined;
+  return Object.fromEntries(
+    ids.flatMap((id) => {
+      const box = open(id) || doc.nodes[id]?.isSection ? worldRectOf(id) : null;
+      return box ? [[id, box]] : [];
+    })
+  );
+}
+
 function isLockedChain(chain: NodeRecord[]): boolean {
   return chain.some((n) => n.isLocked);
 }

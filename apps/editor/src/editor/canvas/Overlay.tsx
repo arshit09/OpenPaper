@@ -1,4 +1,5 @@
 import { memo, useMemo, useSyncExternalStore } from 'react';
+import { Component, Diamond } from 'lucide-react';
 import { displayName, type AgentPresence } from '@openpaper/core';
 import { useEditor, getState, picksLayers, setState } from '../../state/store.ts';
 import { setView, useView } from '../view-prefs.ts';
@@ -11,6 +12,7 @@ import { useScreenRects } from './screen-rects.ts';
 import { LiveCursors, LiveLayer } from './LiveLayer.tsx';
 import { SelectionPrompt } from './SelectionPrompt.tsx';
 import { renameNode } from '../actions.ts';
+import { componentKind } from '../component-actions.ts';
 
 /** "Agent is working here": shares the artboard's label row and shrinks to its dots before the name does. */
 function AgentChip({ agent, first }: { agent: AgentPresence; first: boolean }) {
@@ -84,10 +86,12 @@ export const Overlay = memo(function Overlay() {
         const selected = selection.includes(id);
         const working = r.width >= 48 ? boardAgents.get(id) : undefined;
         const section = !!node.isSection;
+        const kind = componentKind(doc, node);
+        const Icon = kind === 'component' ? Component : Diamond;
         return (
           <div
             key={`label-${id}`}
-            style={{ position: 'absolute', left: r.x, top: r.y - (section ? 24 : 20), width: Math.max(40, r.width), height: 18, display: 'flex', alignItems: 'center', gap: 6 }}
+            style={{ position: 'absolute', left: r.x, top: r.y - (section ? 24 : 20), width: Math.max(kind ? 90 : 40, r.width), height: 18, display: 'flex', alignItems: 'center', gap: 6 }}
           >
             <div
               data-op-overlay-ui
@@ -123,6 +127,7 @@ export const Overlay = memo(function Overlay() {
                 userSelect: 'none',
               }}
             >
+              {kind && <Icon size={11} style={{ verticalAlign: -1.5, marginRight: 4 }} />}
               {displayName(node)}
             </div>
             {working?.map((a, i) => <AgentChip key={a.sessionId} agent={a} first={i === 0} />)}

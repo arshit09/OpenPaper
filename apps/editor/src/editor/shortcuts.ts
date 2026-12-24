@@ -9,6 +9,7 @@ import * as arrange from './arrange-actions.ts';
 import { finishPen, penActive, penUndo } from './canvas/pen.ts';
 import { finishVector, vectorActive, vectorDelete, vectorNudge, vectorPointsSelected, vectorSelectAll } from './canvas/vector-edit.ts';
 import { armPasteOnTop, pasteToReplace } from './clipboard.ts';
+import { createComponent, detachInstances } from './component-actions.ts';
 import { presentArtboards } from './present-actions.ts';
 import { selectMatching } from './select-actions.ts';
 import * as shape from './shape-actions.ts';
@@ -252,6 +253,7 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'animations-replay', group: 'View', label: 'Replay animations', keys: ['Alt+Shift+P'], run: replayAnimations },
   { id: 'panel-layers', group: 'View', label: 'Layers panel', keys: ['Alt+1'], run: () => setState({ uiHidden: false, panelsCollapsed: false, leftTab: 'layers' }) },
   { id: 'panel-tokens', group: 'View', label: 'Tokens panel', keys: ['Alt+2'], run: () => setState({ uiHidden: false, panelsCollapsed: false, leftTab: 'tokens' }) },
+  { id: 'panel-components', group: 'View', label: 'Components panel', keys: ['Alt+3'], run: () => setState({ uiHidden: false, panelsCollapsed: false, leftTab: 'components' }) },
   { id: 'panel-design', group: 'View', label: 'Design panel', keys: ['Alt+8'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'design' }) },
   { id: 'panel-code', group: 'View', label: 'Code panel', keys: ['Alt+9'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'code' }) },
   { id: 'panel-comments', group: 'View', label: 'Comments panel', keys: ['Alt+0'], run: () => setState({ uiHidden: false, panelsCollapsed: false, rightTab: 'comments' }) },
@@ -397,6 +399,8 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'group', group: 'Arrange', label: 'Group', keys: ['Mod+G'], when: hasSelection, run: () => void act.wrap('Group') },
   { id: 'wrap-frame', group: 'Arrange', label: 'Wrap in frame', keys: ['Mod+Alt+G', 'Shift+F'], when: hasSelection, run: () => void act.wrap('Frame') },
   { id: 'ungroup', group: 'Arrange', label: 'Ungroup', keys: ['Mod+Shift+G', 'Mod+Backspace'], when: hasSelection, run: () => void act.ungroup() },
+  { id: 'create-component', group: 'Arrange', label: 'Create component', keys: ['Mod+Alt+K'], when: hasSelection, run: () => void createComponent() },
+  { id: 'detach-instance', group: 'Arrange', label: 'Detach instance', keys: ['Mod+Alt+B'], when: hasSelection, run: () => void detachInstances() },
   { id: 'add-flex', group: 'Arrange', label: 'Add flex layout (wraps when already flex)', keys: ['Shift+A'], when: hasSelection, run: () => void act.addFlex() },
   { id: 'remove-flex', group: 'Arrange', label: 'Remove flex layout', keys: ['Alt+Shift+A'], when: hasSelection, run: act.removeFlex },
   { id: 'align-left', group: 'Arrange', label: 'Align left', keys: ['Alt+A'], when: hasSelection, run: () => act.align('left') },

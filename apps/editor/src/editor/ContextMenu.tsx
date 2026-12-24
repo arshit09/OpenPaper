@@ -3,6 +3,7 @@ import { getState, setState, useEditor } from '../state/store.ts';
 import { Menu, type MenuEntry, type MenuItem } from '../ui/Menu.tsx';
 import { chainOf, hitStack } from './canvas/geometry.ts';
 import { commandById, runCommand } from './commands.ts';
+import { componentKind, componentList, isPinned, mainOf, swapInstances } from './component-actions.ts';
 import { pasteFromMenu } from './clipboard.ts';
 import { hasPoints } from './shape-actions.ts';
 import { getView, setView, useView, type MenuRequest } from './view-prefs.ts';
@@ -59,6 +60,17 @@ function entriesFor(at: MenuRequest): MenuEntry[] {
   const hidden = nodes.every((n) => !n.isVisible);
   const locked = nodes.every((n) => n.isLocked);
   const layers = layersAt(at);
+  const kinds = nodes.map((n) => componentKind(s.doc!, n));
+  const instances = kinds.every((k) => k === 'instance');
+  const swaps = instances && !nodes.some((n) => isPinned(s.doc!, n)) ? componentList(s.doc!) : [];
+  const component: MenuItem[] = [
+    ...(kinds.includes('component') ? [] : [item('create-component')]),
+    ...(nodes.some((n) => n.instance) ? [item('go-to-component')] : []),
+    ...(swaps.length > 1 ? [{ id: 'swap-instance', label: 'Swap instance', items: swaps.map((c) => ({ id: c.id, label: displayName(c), checked: nodes.every((n) => mainOf(s.doc!, n) === c), run: () => swapInstances(c.id) })) }] : []),
+    ...(nodes.some((n) => n.instance) ? [item('reset-instance')] : []),
+    ...(instances ? [item('detach-instance')] : []),
+    ...(kinds.every((k) => k === 'component') ? [item('dissolve-component', { label: 'Turn into a frame' })] : []),
+  ];
   return [
     item('copy'),
     item('cut'),
@@ -81,16 +93,18 @@ function entriesFor(at: MenuRequest): MenuEntry[] {
       items: [item('select-parent', { label: 'Parent' }), item('select-children', { label: 'Children', disabled: !frames }), item('select-others', { label: 'Others next to it' }), 'separator', item('select-matching', { label: 'Matching layers' }), item('same-fill', { label: 'Same fill' }), item('same-border', { label: 'Same border' }), item('same-text', { label: 'Same text style' }), item('same-shadow', { label: 'Same shadow' }), item('same-kind', { label: 'Same kind' })],
     },
     'separator',
+    ...component,
+    'separator',
     item('front'),
     item('back'),
     'separator',
     item('group'),
     item('wrap-frame'),
     ...(nodes.every((n) => isCanvas(s.doc?.nodes[n.parentId ?? ''])) ? [item('make-section', { label: 'Create section' })] : []),
-    ...(nodes.some((n) => n.component === 'Frame') ? [item('ungroup')] : []),
+    ...(!instances && nodes.some((n) => n.component === 'Frame') ? [item('ungroup')] : []),
     item('add-flex'),
     ...(nodes.length > 1 ? [item('mask')] : []),
-    ...(nodes.length > 1 || frames ? [{ id: 'combine', label: 'Combine shapes', items: ['union', 'subtract', 'intersect', 'exclude', 'flatten'].map((id) => item(id)) }] : []),
+    ...(!instances && (nodes.length > 1 || frames) ? [{ id: 'combine', label: 'Combine shapes', items: ['union', 'subtract', 'intersect', 'exclude', 'flatten'].map((id) => item(id)) }] : []),
     ...(one && hasPoints(one) ? [item('edit-points')] : []),
     ...(nodes.length > 1 || frames ? [item('tidy', { label: 'Tidy up' })] : []),
     'separator',

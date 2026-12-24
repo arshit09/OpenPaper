@@ -59,6 +59,8 @@ export function renderStyle(node: NodeRecord, parentKind: ParentKind, ctx: Rende
     style.top ??= '0px';
     delete style.right;
     delete style.bottom;
+    // There is no frame whose width they'd have to fit in, so they are as wide as what is in them.
+    if ((node.component === 'Frame' || node.component === 'Text') && (style.width === undefined || style.width === 'auto' || style.width === 'fit-content')) style.width = 'max-content';
   } else if (parentKind === 'freeform') {
     style.position ??= 'absolute';
   }

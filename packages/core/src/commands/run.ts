@@ -16,6 +16,8 @@ import { createSubtree } from '../model/ops.ts';
 import { isCanvas } from '../model/layout.ts';
 import { canvasOf, pageIdOfNode, pageRootOfNode } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
+import type { LayoutMap } from '../model/types.ts';
+import type { Bounds } from '../vector/path.ts';
 import type { CommandResult, EditorCommand } from './types.ts';
 
 /** What a command may need from outside the document. */
@@ -39,13 +41,19 @@ type Spec<C extends EditorCommand> = {
 type Specs = { [T in EditorCommand['type']]: Spec<Extract<EditorCommand, { type: T }>> };
 
 /** Places new layers on the canvas that `nodeId` is or is on: in that section, or in the part of the page the user sees. */
-function canvasPlacer(tx: Transaction, nodeId: string, ctx: CommandContext): Placer | undefined {
+function canvasPlacer(tx: Transaction, nodeId: string, ctx: CommandContext, boxes?: Record<string, Bounds>): Placer | undefined {
   const canvas = canvasOf(tx, nodeId);
-  if (canvas?.isSection) return placer(tx, canvas.id);
+  const layout = layoutOf(boxes);
+  if (canvas?.isSection) return placer(tx, canvas.id, { layout });
   const root = pageRootOfNode(tx, nodeId);
   if (!root) return undefined;
   const pageId = pageIdOfNode(tx, root.id);
-  return placer(tx, root.id, { viewport: pageId ? ctx.viewportFor?.(pageId) : null });
+  return placer(tx, root.id, { layout, viewport: pageId ? ctx.viewportFor?.(pageId) : null });
+}
+
+/** Boxes on the canvas, as the layout they were measured in. */
+function layoutOf(boxes: Record<string, Bounds> | undefined): LayoutMap | null {
+  return boxes ? Object.fromEntries(Object.entries(boxes).map(([id, b]) => [id, { worldX: b.x, worldY: b.y, x: b.x, y: b.y, width: b.width, height: b.height }])) : null;
 }
 
 const COMMANDS: Specs = {
@@ -65,7 +73,7 @@ const COMMANDS: Specs = {
       const result = insertHtml(tx, src, { into: cmd.parentId, index: cmd.index }, {
         // Pasted animations never change the ones already in this file.
         keyframes: 'rename',
-        placer: canvasPlacer(tx, cmd.parentId, ctx),
+        placer: canvasPlacer(tx, cmd.parentId, ctx, cmd.canvas),
         keepLayout: cmd.keepLayout,
         at: cmd.at,
       });
@@ -151,8 +159,8 @@ const COMMANDS: Specs = {
         if (!src?.parentId) continue;
         const place = cmd.place?.[id];
         const parentId = place?.parentId ?? src.parentId;
-        if (!placers.has(parentId)) placers.set(parentId, canvasPlacer(tx, parentId, ctx));
-        ids.push(duplicateLayer(tx, id, { parentId: place?.parentId, index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(parentId) }).rootId);
+        if (!placers.has(parentId)) placers.set(parentId, canvasPlacer(tx, parentId, ctx, cmd.canvas));
+        ids.push(duplicateLayer(tx, id, { parentId: place?.parentId, index: place?.index, styles: place?.styles, offset: cmd.offset, placer: placers.get(parentId), layout: layoutOf(cmd.canvas) }).rootId);
       }
       return { ids };
     },
@@ -250,7 +258,7 @@ const COMMANDS: Specs = {
   insertInstance: {
     label: 'Insert instance',
     run: (tx, cmd, ctx) => ({
-      ids: [insertInstance(tx, cmd.componentId, { parentId: cmd.parentId, index: cmd.index, at: cmd.at, placer: canvasPlacer(tx, cmd.parentId, ctx) }).rootId],
+      ids: [insertInstance(tx, cmd.componentId, { parentId: cmd.parentId, index: cmd.index, at: cmd.at, placer: canvasPlacer(tx, cmd.parentId, ctx, cmd.canvas), layout: layoutOf(cmd.canvas) }).rootId],
     }),
   },
   resetInstances: {

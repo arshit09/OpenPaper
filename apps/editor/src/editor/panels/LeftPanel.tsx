@@ -1,14 +1,17 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIcon, Type, Square, Shapes, Plus, FileText, Copy, Trash2, Minus, Blend, Film, Sparkles, CodeXml, PanelTop } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, EyeOff, Lock, Unlock, Frame as FrameIcon, Type, Square, Shapes, Plus, FileText, Copy, Trash2, Minus, Blend, Film, Sparkles, CodeXml, PanelTop, Component, Diamond } from 'lucide-react';
 import { displayName, isAncestorOf, readerOf, type NodeRecord } from '@openpaper/core';
 import { useEditor, setState, getState, showPage } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { askConfirm } from '../../ui/AskDialog.tsx';
+import { componentKind } from '../component-actions.ts';
 import { setView, useView } from '../view-prefs.ts';
+import { ComponentsPanel } from './ComponentsPanel.tsx';
 import { TokensPanel } from './TokensPanel.tsx';
 import { fullName } from './Inspector.tsx';
 
-function iconFor(n: NodeRecord) {
+function iconFor(n: NodeRecord, kind: ReturnType<typeof componentKind>) {
+  if (kind) return kind === 'component' ? <Component size={13} /> : <Diamond size={13} />;
   if (n.isSection) return <PanelTop size={13} />;
   switch (n.component) {
     case 'Text':
@@ -182,6 +185,7 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
   const selected = useEditor((s) => isSelected(s.selection, id));
   const hovered = useEditor((s) => s.hoverId === id);
   const agentColor = useEditor((s) => s.agents.find((a) => a.lastNodeId === id)?.color);
+  const kind = useEditor((s) => (s.doc?.nodes[id] ? componentKind(s.doc, s.doc.nodes[id]) : null));
   const [renaming, setRenaming] = useState(false);
   const [drop, setDrop] = useState<DropPos | null>(null);
   if (!node) return null;
@@ -196,7 +200,7 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
     if (!ids.length) return;
     let parentId: string;
     let index: number;
-    if (pos === 'inside' && node.component === 'Frame') {
+    if (pos === 'inside') {
       parentId = id;
       index = node.children.length;
     } else {
@@ -221,7 +225,7 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
           e.preventDefault();
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           const y = e.clientY - r.top;
-          const pos: DropPos = node.component === 'Frame' && y > r.height * 0.3 && y < r.height * 0.7 ? 'inside' : y < r.height / 2 ? 'before' : 'after';
+          const pos: DropPos = node.component === 'Frame' && !node.instance && y > r.height * 0.3 && y < r.height * 0.7 ? 'inside' : y < r.height / 2 ? 'before' : 'after';
           setDrop(pos);
         }}
         onDragLeave={() => setDrop(null)}
@@ -266,7 +270,7 @@ const LayerRow = memo(function LayerRow({ id, depth, expanded, toggle }: { id: s
         >
           {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
-        <span style={{ color: agentColor ?? 'var(--op-text-3)', display: 'flex', flexShrink: 0 }}>{iconFor(node)}</span>
+        <span style={{ color: agentColor ?? 'var(--op-text-3)', display: 'flex', flexShrink: 0 }}>{iconFor(node, kind)}</span>
         {renaming ? (
           <input
             className="op-input"
@@ -401,6 +405,9 @@ export function LeftPanel() {
         <button role="tab" aria-selected={tab === 'tokens'} className={`op-tab${tab === 'tokens' ? ' active' : ''}`} onClick={() => setState({ leftTab: 'tokens' })}>
           <span className="op-tab-label">Tokens</span>
         </button>
+        <button role="tab" aria-selected={tab === 'components'} className={`op-tab${tab === 'components' ? ' active' : ''}`} onClick={() => setState({ leftTab: 'components' })}>
+          <span className="op-tab-label">Components</span>
+        </button>
       </div>
       <div key={tab} className="op-tab-panel">
         {tab === 'layers' ? (
@@ -408,8 +415,10 @@ export function LeftPanel() {
             <PagesSection />
             <LayersSection />
           </>
-        ) : (
+        ) : tab === 'tokens' ? (
           <TokensPanel />
+        ) : (
+          <ComponentsPanel />
         )}
       </div>
     </div>

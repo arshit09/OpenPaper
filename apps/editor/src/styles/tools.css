@@ -536,3 +536,43 @@
   box-shadow: 0 0 0 1px var(--op-border);
   font-weight: 600;
 }
+
+/* ---- components ---- */
+.op-component-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+.op-component-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 0 4px;
+  border: none;
+  background: none;
+  color: var(--op-text-2);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+  cursor: grab;
+}
+.op-component-tile:hover {
+  color: var(--op-text);
+}
+.op-component-tile:focus-visible {
+  outline: none;
+}
+.op-component-preview {
+  height: 76px;
+  border-radius: var(--op-radius-sm);
+  background: var(--op-canvas);
+  box-shadow: inset 0 0 0 1px var(--op-border);
+}
+.op-component-tile:hover .op-component-preview {
+  box-shadow: inset 0 0 0 1px var(--op-border-strong);
+}
+.op-component-tile[data-selected] .op-component-preview,
+.op-component-tile:focus-visible .op-component-preview {
+  box-shadow: 0 0 0 2px var(--op-accent);
+}

@@ -31,6 +31,7 @@ import {
   renameAnimationValue,
   styleMapToCss,
   type NodeRecord,
+  type PaperDocument,
   type StyleInput,
 } from '@openpaper/core';
 import { replayAnimations, useEditor } from '../../state/store.ts';
@@ -41,6 +42,8 @@ import { ColorSwatch } from '../../ui/ColorSwatch.tsx';
 import { bindingLabel } from '../hotkeys.ts';
 import { MAC } from '../shortcuts.ts';
 import { Select } from '../../ui/Select.tsx';
+import { componentKind } from '../component-actions.ts';
+import { ComponentSection } from './ComponentSection.tsx';
 import { ArrangeRow, CombineRow, FramePresets, LayoutGuidesSection, PresetSelect, ScaleSection, VectorSection } from './DesignSections.tsx';
 import { apply, ColorField, common, Section, Segmented, StyleField, toHex } from './fields.tsx';
 
@@ -48,6 +51,11 @@ import { apply, ColorField, common, Section, Segmented, StyleField, toHex } from
 export function fullName(node: NodeRecord): string {
   const text = node.component === 'Text' && !node.labelIsModified ? node.textValue?.replace(/\s+/g, ' ').trim() : '';
   return text || displayName(node);
+}
+
+function kindName(doc: PaperDocument, node: NodeRecord): string {
+  const kind = componentKind(doc, node);
+  return node.isSection ? 'Section' : kind === 'component' ? 'Component' : kind === 'instance' ? 'Instance' : node.component;
 }
 
 function useSelectedNodes(): NodeRecord[] {
@@ -300,12 +308,14 @@ export function Inspector() {
         <div className="op-truncate" style={{ fontWeight: 600 }} title={nodes.length === 1 ? fullName(first) : undefined}>
           {nodes.length === 1 ? displayName(first) : `${nodes.length} layers`}
         </div>
-        <div className="op-label op-truncate">{nodes.length === 1 ? (first.isSection ? 'Section' : first.component) : 'Mixed selection'}</div>
+        <div className="op-label op-truncate">{nodes.length === 1 ? kindName(doc, first) : 'Mixed selection'}</div>
         <ArrangeRow nodes={nodes} />
         <CombineRow nodes={nodes} />
       </div>
 
       {tool === 'scale' && <ScaleSection nodes={nodes} />}
+
+      <ComponentSection nodes={nodes} />
 
       <Section title={positioned ? 'Position & size' : 'Size'}>
         {positioned && (

@@ -31,7 +31,7 @@ export interface Camera {
   zoom: number;
 }
 
-export type LeftTab = 'layers' | 'tokens';
+export type LeftTab = 'layers' | 'tokens' | 'components';
 export type RightTab = 'design' | 'code' | 'comments' | 'agents' | 'version';
 
 export interface Toast {

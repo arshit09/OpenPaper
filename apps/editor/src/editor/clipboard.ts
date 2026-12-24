@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
-import { nodesToHtml, readerOf, FREEFORM_DISPLAY } from '@openpaper/core';
+import { instanceAround, nodesToHtml, readerOf, FREEFORM_DISPLAY } from '@openpaper/core';
 import { getState, setState, toast } from '../state/store.ts';
 import { command } from '../sync/session.ts';
 import { containerAt, containerOrigin, isFlow } from './canvas/drop.ts';
-import { clientToWorld, elementFor, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
+import { setGesture } from './canvas/interactions.ts';
+import { COMPONENT_DRAG, componentSlot, overCanvas, placeInstance } from './component-actions.ts';
+import { canvasBoxes, clientToWorld, elementFor, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { isTyping } from './canvas/Canvas.tsx';
 
 const MARKER = '<!--openpaper-->';
@@ -143,15 +145,17 @@ function pasteTarget(): string | null {
   const page = doc.pages[s.pageId];
   if (!page) return null;
   const first = s.selection.length === 1 ? doc.nodes[s.selection[0]!] : undefined;
-  if (first?.component === 'Frame') return first.id;
-  if (first?.parentId) return first.parentId;
+  if (first?.component === 'Frame' && !first.instance) return first.id;
+  // Nothing can be added to an instance: next to it, then.
+  const beside = first && (instanceAround(readerOf(doc), first) ?? first);
+  if (beside?.parentId) return beside.parentId;
   return page.rootId;
 }
 
 export function copySelectionAsHtml(): string | null {
   const s = getState();
   if (!s.doc || !s.selection.length) return null;
-  return nodesToHtml(readerOf(s.doc), s.selection, { resolveUrl: (u) => (u.startsWith('/') ? `${location.origin}${u}` : u) });
+  return nodesToHtml(readerOf(s.doc), s.selection, { resolveUrl: (u) => (u.startsWith('/') ? `${location.origin}${u}` : u), fileId: s.doc.id });
 }
 
 async function uploadImage(file: Blob): Promise<{ url: string; width?: number; height?: number }> {
@@ -232,6 +236,7 @@ async function pasteHtml(html: string, placement: Placement | null = null) {
     type: 'insertHtml',
     parentId: target,
     html: html.replace(MARKER, ''),
+    canvas: canvasBoxes(),
     ...(placement ? { index: placement.index, at: placement.at } : {}),
   });
   if (result.ids?.length) setState({ selection: result.ids });
@@ -325,8 +330,23 @@ export function useClipboard() {
     };
     const onDragOver = (e: DragEvent) => {
       if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+      if (!e.dataTransfer?.types.includes(COMPONENT_DRAG)) return;
+      const slot = overCanvas(e.clientX, e.clientY) ? componentSlot(e.clientX, e.clientY) : null;
+      if (slot) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }
+      setGesture({ dropTarget: slot && slot.container.node.component !== 'PageRoot' ? slot.container.id : null, dropLine: slot?.line ?? null });
     };
+    const onDragEnd = () => setGesture({ dropTarget: null, dropLine: null });
     const onDrop = (e: DragEvent) => {
+      const component = e.dataTransfer?.getData(COMPONENT_DRAG);
+      if (component) {
+        e.preventDefault();
+        onDragEnd();
+        void placeInstance(component, { x: e.clientX, y: e.clientY });
+        return;
+      }
       const files = placeableFiles(e.dataTransfer?.files ?? []);
       if (!files.length) return;
       e.preventDefault();
@@ -337,12 +357,14 @@ export function useClipboard() {
     document.addEventListener('paste', onPaste);
     window.addEventListener('dragover', onDragOver);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('dragend', onDragEnd);
     return () => {
       document.removeEventListener('copy', onCopy);
       document.removeEventListener('cut', onCut);
       document.removeEventListener('paste', onPaste);
       window.removeEventListener('dragover', onDragOver);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragend', onDragEnd);
     };
   }, []);
 }

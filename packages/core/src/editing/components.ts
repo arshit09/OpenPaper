@@ -90,8 +90,8 @@ export function insertInstance(tx: Transaction, componentId: string, opts: Inser
   });
   const size = boxOf(tx, main, opts.layout);
   if (isCanvas(parent)) {
-    const spot = opts.at ?? opts.placer?.spot(size.width, size.height, nextTo(tx, main, parent, opts.layout)) ?? { x: 0, y: 0 };
     opts.placer?.placed(copy.rootId);
+    const spot = opts.at ?? opts.placer?.spot(size.width, size.height, nextTo(tx, main, parent, opts.layout)) ?? { x: 0, y: 0 };
     patchStyles(tx, copy.rootId, { left: px(spot.x), top: px(spot.y) });
     if (parent.isSection) growSection(tx, parent.id);
   } else if (isFreeform(parent)) {

@@ -1,6 +1,7 @@
-import { FREEFORM_DISPLAY, isCanvas, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { FREEFORM_DISPLAY, isCanvas, isInInstance, readerOf, type NewNode, type NodeRecord, type StyleInput } from '@openpaper/core';
 import { camera, getState, isReadOnly, picksLayers, setCamera, setState } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
+import { notify } from '../actions.ts';
 import { rememberCopies } from '../copies.ts';
 import { getView, setView } from '../view-prefs.ts';
 import { fitCamera, lockAxis, type Segment } from './canvas-math.ts';
@@ -82,7 +83,7 @@ export function subscribeGesture(l: () => void) {
   gestureListeners.add(l);
   return () => gestureListeners.delete(l);
 }
-function setGesture(patch: Partial<GestureView>) {
+export function setGesture(patch: Partial<GestureView>) {
   if ((Object.keys(patch) as Array<keyof GestureView>).every((k) => gestureView[k] === patch[k])) return;
   gestureView = { ...gestureView, ...patch };
   for (const l of gestureListeners) l();
@@ -211,6 +212,8 @@ type Gesture =
       skip: Set<string>;
       /** The frame all of them are in, if it is the same one. */
       home: Container | null;
+      /** They are part of an instance, which decides their place; a copy can go elsewhere. */
+      pinned: boolean;
       /** The pointer was over `home` when the drag began (a layer can stick out of its frame). */
       fromInside: boolean;
       box: Rect;
@@ -785,18 +788,19 @@ function dragMove(g: Move, e: PointerLike) {
 
   // The frame under the pointer takes them, unless Space is held to keep them where they are.
   const { home } = g;
+  const stay = g.pinned && !g.clone;
   let to = home;
-  if (home && !modes.space) {
+  if (home && !modes.space && !stay) {
     const { nodes } = getState().doc!;
-    const hit = containerAt(pointer.x, pointer.y, { skip: g.skip, size: g.box, home: home.id }, { sections: g.items.some((i) => nodes[i.id]?.isSection) });
+    const hit = containerAt(pointer.x, pointer.y, { skip: g.skip, size: g.box, home: g.pinned ? null : home.id }, { sections: g.items.some((i) => nodes[i.id]?.isSection) });
     const outer = hit && chainOf(getState().doc!, home.id).some((n) => n.parentId === hit.id);
     // A layer in a layout only trades places while it stays inside its frame: its neighbours would take it in otherwise.
     const within = isFlow(home.node) && !g.items.some((i) => i.placed) && hit && hit.id !== home.id && chainOf(getState().doc!, hit.id).some((n) => n.id === home.id);
-    if (hit && !within && !(outer && !g.fromInside)) to = hit;
+    if (hit && !within && !(outer && !g.fromInside && !g.pinned)) to = hit;
   }
   const away = !!to && to.id !== home?.id;
   g.to = away ? to : null;
-  const flows = !!to && isFlow(to.node) && (away || !g.items.some((i) => i.placed));
+  const flows = !!to && !stay && isFlow(to.node) && (away || !g.items.some((i) => i.placed));
 
   let snap = NO_SNAP;
   if (flows) {
@@ -1101,6 +1105,7 @@ function startMove(press: Extract<Gesture, { kind: 'press' }>) {
     items,
     skip: new Set(items.map((i) => i.id)),
     home,
+    pinned: items.some((i) => isInInstance(readerOf(doc), doc.nodes[i.id]!)),
     fromInside: !home || home.node.component === 'PageRoot' || hitStack(press.startX, press.startY).includes(home.id),
     box,
     to: null,
@@ -1134,6 +1139,7 @@ async function commitMove(g: Move) {
       return;
     }
     const placed = g.items.filter((i) => i.placed);
+    if (g.pinned && !placed.length) notify('component', 'Its component decides where this goes', 2000);
     if (placed.length && (g.dx || g.dy)) {
       await command({
         type: 'updateStyles',

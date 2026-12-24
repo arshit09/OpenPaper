@@ -6,6 +6,7 @@ import { makeSection, notify, selectedNodes } from './actions.ts';
 import { rotateBy } from './arrange-actions.ts';
 import { zoomTo } from './canvas/Canvas.tsx';
 import { pasteFromMenu } from './clipboard.ts';
+import { componentKind, dissolveComponents, goToComponent, hasOverrides, resetInstances } from './component-actions.ts';
 import { bindingLabel, parseBinding } from './hotkeys.ts';
 import { selectLike } from './select-actions.ts';
 import { editPoints, hasPoints } from './shape-actions.ts';
@@ -94,6 +95,9 @@ const EXTRA: Command[] = [
   extra('copy-css', 'Edit', 'Copy as CSS', copyCss, onSelection),
   extra('copy-svg', 'Edit', 'Copy as SVG', copySvg, { enabled: (s) => selected(s) && !isShaderComponent(s.doc?.nodes[s.selection[0]!]?.component ?? '') }),
   extra('make-section', 'Arrange', 'Section around the selection', () => void makeSection(), { ...change, enabled: (s) => s.selection.length > 0 && s.selection.every((id) => isCanvas(s.doc?.nodes[s.doc.nodes[id]?.parentId ?? ''])) }),
+  extra('go-to-component', 'Arrange', 'Go to component', goToComponent, { enabled: (s) => s.selection.length > 0 && !!s.doc?.nodes[s.selection[0]!]?.instance }),
+  extra('reset-instance', 'Arrange', 'Reset all changes', resetInstances, { ...change, enabled: (s) => s.selection.some((id) => !!s.doc?.nodes[id] && hasOverrides(s.doc, s.doc.nodes[id]!)) }),
+  extra('dissolve-component', 'Arrange', 'Turn component into a frame', () => void dissolveComponents(), { ...change, enabled: (s) => s.selection.some((id) => !!s.doc?.nodes[id] && componentKind(s.doc, s.doc.nodes[id]!) === 'component') }),
   extra('edit-points', 'Arrange', 'Edit points', () => void editPoints(), { ...change, enabled: (s) => s.selection.length === 1 && !!s.doc?.nodes[s.selection[0]!] && hasPoints(s.doc.nodes[s.selection[0]!]!) }),
   extra('rotate-left', 'Arrange', 'Rotate 90° left', () => rotateBy(-90), { ...onSelection, ...change }),
   extra('rotate-right', 'Arrange', 'Rotate 90° right', () => rotateBy(90), { ...onSelection, ...change }),

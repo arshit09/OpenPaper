@@ -1,9 +1,9 @@
 /** Editor operations behind keyboard shortcuts. Every document change is an editor command. */
-import { displayName, FREEFORM_DISPLAY, isCanvas, parentKindOf, pxValue, SECTION_PADDING, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { displayName, FREEFORM_DISPLAY, isCanvas, isInInstance, parentKindOf, pxValue, readerOf, SECTION_PADDING, type NodeRecord, type StyleInput } from '@openpaper/core';
 import { camera, getState, isReadOnly, setCamera, setState, showPage } from '../state/store.ts';
 import { client, command, refuseReadOnly } from '../sync/session.ts';
 import { askText } from '../ui/AskDialog.tsx';
-import { chainOf, elementFor, layoutBox, onCanvas, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
+import { canvasBoxes, chainOf, elementFor, layoutBox, onCanvas, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { fitRect } from './canvas/interactions.ts';
 import { startVector } from './canvas/vector-edit.ts';
 import { fitCamera, inferFlex, opacityFromDigits, readingOrder } from './canvas/canvas-math.ts';
@@ -468,7 +468,7 @@ export function swapFillAndStroke() {
 export async function wrap(label: 'Group' | 'Frame') {
   const ids: string[] = [];
   for (const nodes of byParent(selectedNodes()).values()) {
-    const r = await command<{ ids: string[] }>({ type: 'group', nodeIds: nodes.map((n) => n.id), label });
+    const r = await command<{ ids: string[] }>({ type: 'group', nodeIds: nodes.map((n) => n.id), label, boxes: Object.fromEntries(nodes.flatMap((n) => (layoutBox(n.id) ? [[n.id, layoutBox(n.id)!]] : []))) });
     ids.push(...(r.ids ?? []));
   }
   if (ids.length) setState({ selection: ids });
@@ -856,7 +856,7 @@ export function duplicateSelection() {
   const { selection } = getState();
   if (!selection.length) return;
   const step = copyStep(selection, (id) => worldRectOf(id));
-  void command<{ ids: string[] }>({ type: 'duplicate', nodeIds: selection, offset: { x: 16, y: 16 }, ...(step ? { place: stepped(step) } : {}) }).then((r) => {
+  void command<{ ids: string[] }>({ type: 'duplicate', nodeIds: selection, offset: { x: 16, y: 16 }, canvas: canvasBoxes(), ...(step ? { place: stepped(step) } : {}) }).then((r) => {
     if (!r.ids?.length) return;
     rememberCopies(selection, r.ids);
     setState({ selection: r.ids });
@@ -879,5 +879,8 @@ function stepped(step: { x: number; y: number }): Record<string, { styles: Style
 
 export function deleteSelection() {
   const s = getState();
-  if (s.selection.length) void command({ type: 'delete', nodeIds: s.selection });
+  if (!s.selection.length) return;
+  void command({ type: 'delete', nodeIds: s.selection });
+  const reader = readerOf(s.doc!);
+  if (selectedNodes().some((n) => isInInstance(reader, n))) notify('component', 'Hidden: its component decides which layers there are', 2400);
 }

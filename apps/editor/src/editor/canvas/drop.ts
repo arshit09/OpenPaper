@@ -50,6 +50,8 @@ export function containerAt(
   for (const id of hitStack(clientX, clientY)) {
     const node = doc.nodes[id];
     if (node?.component !== 'Frame' || (opts.sections && !node.isSection) || chainOf(doc, id).some((n) => n.isLocked || drag?.skip.has(n.id))) continue;
+    // Which layers an instance has is up to its component.
+    if (node.instance && id !== drag?.home) continue;
     if (drag && id !== drag.home) {
       const r = worldRectOf(id);
       if (!r || !fitsIn(drag.size, r)) continue;

@@ -9,6 +9,9 @@ import type { VectorEdit } from '../vector/svg.ts';
 /**
  * Edits the editor UI sends to the server. Each runs one of the core edits that MCP tools use too, so a change
  * made on the canvas and the same change made by an agent end in the same records.
+ *
+ * `canvas`, where a command finds a free spot on the canvas: the boxes of what stands there, in canvas
+ * coordinates, for layers whose size their styles leave open.
  */
 export type EditorCommand =
   | { type: 'createNodes'; parentId: string; index?: number; nodes: NewNode[] }
@@ -25,6 +28,7 @@ export type EditorCommand =
       keepLayout?: boolean;
       at?: { x: number; y: number };
       replaceIds?: string[];
+      canvas?: Record<string, Bounds>;
     }
   | { type: 'updateStyles'; updates: Array<{ nodeIds: string[]; styles: StyleInput }> }
   /** Shader layers: apply a preset (its background becomes the fill) and/or patch params (null removes). */
@@ -46,6 +50,7 @@ export type EditorCommand =
       nodeIds: string[];
       offset?: { x: number; y: number };
       place?: Record<string, { parentId?: string; index?: number; styles?: StyleInput }>;
+      canvas?: Record<string, Bounds>;
     }
   /** Several copies of each layer in one step (a repeated grid). Each entry is one round of copies, like `place` above. */
   | { type: 'repeat'; nodeIds: string[]; copies: Array<Record<string, { index?: number; styles?: StyleInput }>> }
@@ -75,7 +80,7 @@ export type EditorCommand =
   /** Make a component of layers that share a parent. boxes: as in `combine`. */
   | { type: 'createComponent'; nodeIds: string[]; name?: string; boxes?: Record<string, Bounds> }
   /** Place an instance of a component. at: in the parent's coordinates (default: a free spot, or the frame's middle). */
-  | { type: 'insertInstance'; componentId: string; parentId: string; index?: number; at?: { x: number; y: number } }
+  | { type: 'insertInstance'; componentId: string; parentId: string; index?: number; at?: { x: number; y: number }; canvas?: Record<string, Bounds> }
   /** Instances, or layers in one: follow the component again in everything. */
   | { type: 'resetInstances'; nodeIds: string[] }
   /** Turn instances into ordinary layers, and components back into ordinary frames. */
