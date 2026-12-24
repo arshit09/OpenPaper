@@ -36,6 +36,7 @@ import {
   type Rect,
 } from './geometry.ts';
 import { finishPen, penActive, penDown, penMove, penUp } from './pen.ts';
+import { startVector, vectorActive, vectorCancel, vectorDoubleClick, vectorDown, vectorHover, vectorMove, vectorUp } from './vector-edit.ts';
 import { lineDrawing, polygonSvg, snapDirection } from './shapes.ts';
 import { edgeView, moveBox, NO_SNAP, snapEdges, snapMove, snapPoint, snapView, type SnapTargets, type SnapView } from './snapping.ts';
 import {
@@ -231,6 +232,7 @@ type Gesture =
     }
   | { kind: 'line'; arrow: boolean; from: Point; to: Point; container: Container; targets: SnapTargets; last: Point }
   | { kind: 'pen' }
+  | { kind: 'vector' }
   | { kind: 'pencil'; points: Point[]; container: Container }
   | {
       kind: 'resize';
@@ -497,6 +499,10 @@ export function onPointerDown(e: PointerEvent) {
     gesture = { kind: 'zoom', startX: e.clientX, startY: e.clientY };
     return;
   }
+  if (vectorActive()) {
+    if (vectorDown(e)) gesture = { kind: 'vector' };
+    return;
+  }
   const world = clientToWorld(e.clientX, e.clientY);
 
   // An older version can be looked through and selected, not drawn on.
@@ -581,6 +587,7 @@ export function onPointerMove(e: PointerLike) {
   const s = getState();
   remember(e);
   if (!gesture) {
+    if (vectorActive()) return vectorHover(e);
     if (penActive()) penMove(clientToWorld(e.clientX, e.clientY), e.shiftKey);
     if (picksLayers(s.tool) && !modes.space && !modes.zoom) {
       const hover = pickTarget(e.clientX, e.clientY, e.metaKey || e.ctrlKey);
@@ -656,6 +663,9 @@ export function onPointerMove(e: PointerLike) {
     }
     case 'pen':
       penMove(clientToWorld(e.clientX, e.clientY), e.shiftKey);
+      return;
+    case 'vector':
+      vectorMove(e);
       return;
     case 'pencil': {
       const p = clientToWorld(e.clientX, e.clientY);
@@ -806,6 +816,7 @@ export function refreshGesture(mods: { shiftKey: boolean; altKey: boolean; ctrlK
     case 'move':
     case 'draw':
     case 'line':
+    case 'vector':
       break;
     case 'resize':
       if (!gesture.result) return;
@@ -859,6 +870,9 @@ export function onPointerUp(e: PointerEvent) {
     case 'pen':
       penUp();
       return;
+    case 'vector':
+      vectorUp();
+      return;
     case 'pencil':
       setGesture({ pencil: null });
       void commitPencil(g);
@@ -878,6 +892,7 @@ export function onPointerUp(e: PointerEvent) {
 export function onDoubleClick(e: MouseEvent) {
   const s = getState();
   if (penActive()) return void finishPen();
+  if (vectorActive()) return vectorDoubleClick(e);
   if (!s.doc || !picksLayers(s.tool) || modes.zoom) return;
   const target = drillTarget(e.clientX, e.clientY);
   if (!target) return;
@@ -887,6 +902,8 @@ export function onDoubleClick(e: MouseEvent) {
     setState({ editingTextId: target });
     return;
   }
+  // The layer selected already: into its points. A drawing inside a frame is only picked at first.
+  if (node?.component === 'SVG' && s.selection.length === 1 && s.selection[0] === target && startVector(target)) return;
   setState({ selection: [target] });
   if (editText) setState({ editingTextId: target });
 }
@@ -983,6 +1000,7 @@ export function cancelGesture() {
   gesture = null;
   zoomEndPending = false;
   penUp();
+  vectorCancel();
   setGesture(NO_GESTURE);
   setToolView({ zoomRect: null, clone: null });
   setState({ transient: {} });

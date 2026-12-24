@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useEditor, setState, getState } from '../state/store.ts';
 import { Canvas } from './canvas/Canvas.tsx';
+import { VectorBar } from './canvas/VectorOverlay.tsx';
 import { TopBar } from './TopBar.tsx';
 import { LeftPanel } from './panels/LeftPanel.tsx';
 import { RightPanel } from './panels/RightPanel.tsx';
@@ -140,6 +141,7 @@ export function EditorView() {
               <ShaderPicker />
               <FindPanel />
               <FocusNote />
+              <VectorBar />
               {/* The agent works on the current version, not an older one on screen. */}
               {!previewing && <AgentDock />}
             </div>

@@ -181,7 +181,7 @@ const NOT_A_NAME = new Set([
 ]);
 
 /** Split on a separator at the top level (outside parentheses and quotes). */
-function splitTop(value: string, sep: ',' | ' '): string[] {
+export function splitTop(value: string, sep: ',' | ' '): string[] {
   const out: string[] = [];
   let depth = 0;
   let quote: string | null = null;

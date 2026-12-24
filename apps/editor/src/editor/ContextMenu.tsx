@@ -4,6 +4,7 @@ import { Menu, type MenuEntry, type MenuItem } from '../ui/Menu.tsx';
 import { chainOf, hitStack } from './canvas/geometry.ts';
 import { commandById, runCommand } from './commands.ts';
 import { pasteFromMenu } from './clipboard.ts';
+import { hasPoints } from './shape-actions.ts';
 import { getView, setView, useView, type MenuRequest } from './view-prefs.ts';
 
 function item(id: string, more: Partial<MenuItem> = {}): MenuItem {
@@ -88,6 +89,8 @@ function entriesFor(at: MenuRequest): MenuEntry[] {
     ...(nodes.some((n) => n.component === 'Frame') ? [item('ungroup')] : []),
     item('add-flex'),
     ...(nodes.length > 1 ? [item('mask')] : []),
+    ...(nodes.length > 1 || frames ? [{ id: 'combine', label: 'Combine shapes', items: ['union', 'subtract', 'intersect', 'exclude', 'flatten'].map((id) => item(id)) }] : []),
+    ...(one && hasPoints(one) ? [item('edit-points')] : []),
     ...(nodes.length > 1 || frames ? [item('tidy', { label: 'Tidy up' })] : []),
     'separator',
     item('flip-x'),

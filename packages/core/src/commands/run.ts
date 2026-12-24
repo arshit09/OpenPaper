@@ -1,6 +1,7 @@
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
 import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
 import { scaleLayer } from '../editing/scale.ts';
+import { combineShapes, editVector, flattenLayers } from '../editing/shapes.ts';
 import { setSvgPaint } from '../editing/svg-paint.ts';
 import { addComment, localAuthor, replyToComment, setCommentStatus } from '../editing/comments.ts';
 import { renameFile } from '../editing/file.ts';
@@ -178,6 +179,20 @@ const COMMANDS: Specs = {
     label: 'Edit vector',
     run(tx, cmd) {
       for (const id of cmd.nodeIds) setSvgPaint(tx, id, cmd.paint);
+      return {};
+    },
+  },
+  combine: {
+    label: (cmd) => (cmd.operation === 'flatten' ? 'Flatten' : 'Combine shapes'),
+    run(tx, cmd) {
+      const boxOf = (id: string) => cmd.boxes?.[id];
+      return { ids: [cmd.operation === 'flatten' ? flattenLayers(tx, cmd.nodeIds, { boxOf }) : combineShapes(tx, cmd.nodeIds, cmd.operation, { boxOf })] };
+    },
+  },
+  editVector: {
+    label: 'Edit points',
+    run(tx, cmd) {
+      editVector(tx, cmd.nodeId, cmd.edits, { box: cmd.box });
       return {};
     },
   },

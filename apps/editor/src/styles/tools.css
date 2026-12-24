@@ -411,6 +411,34 @@
   border-radius: 999px;
 }
 
+/* ---- editing points ---- */
+.op-vector-bar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  padding: 4px;
+  border: 1px solid var(--op-border);
+  border-radius: 10px;
+  background: var(--op-panel);
+  box-shadow: var(--op-shadow);
+  transform: translateX(-50%);
+}
+.op-vector-bar .count {
+  overflow: hidden;
+  padding: 0 8px;
+  color: var(--op-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.op-vector-bar .op-btn {
+  margin-left: 6px;
+}
+
 /* ---- presenting ---- */
 .op-present {
   position: fixed;
@@ -448,9 +476,15 @@
 .op-align-row {
   margin: 8px -4px 0;
 }
-.op-align-row > div {
+.op-align-row > div,
+.op-combine-row {
   display: flex;
   justify-content: space-between;
+}
+.op-combine-row {
+  margin: 4px -4px 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--op-border);
 }
 .op-preset {
   display: flex;

@@ -8,6 +8,7 @@ import { zoomTo } from './canvas/Canvas.tsx';
 import { pasteFromMenu } from './clipboard.ts';
 import { bindingLabel, parseBinding } from './hotkeys.ts';
 import { selectLike } from './select-actions.ts';
+import { editPoints, hasPoints } from './shape-actions.ts';
 import { changesDesign, MAC, SHORTCUTS, type Shortcut } from './shortcuts.ts';
 import { clearGuides } from './view-actions.ts';
 import { getView, setPrefs } from './view-prefs.ts';
@@ -92,6 +93,7 @@ const EXTRA: Command[] = [
   extra('paste', 'Edit', 'Paste', () => void pasteFromMenu(), { ...change, keys: 'Mod+V' }),
   extra('copy-css', 'Edit', 'Copy as CSS', copyCss, onSelection),
   extra('copy-svg', 'Edit', 'Copy as SVG', copySvg, { enabled: (s) => selected(s) && !isShaderComponent(s.doc?.nodes[s.selection[0]!]?.component ?? '') }),
+  extra('edit-points', 'Arrange', 'Edit points', () => void editPoints(), { ...change, enabled: (s) => s.selection.length === 1 && !!s.doc?.nodes[s.selection[0]!] && hasPoints(s.doc.nodes[s.selection[0]!]!) }),
   extra('rotate-left', 'Arrange', 'Rotate 90° left', () => rotateBy(-90), { ...onSelection, ...change }),
   extra('rotate-right', 'Arrange', 'Rotate 90° right', () => rotateBy(90), { ...onSelection, ...change }),
 ];
@@ -105,7 +107,7 @@ function pressOf(binding: string): KeyboardEvent {
 }
 
 /** Keys that make sense only when pressed: cancelling, steps by arrow or number, the pen in use. */
-const NOT_LISTED = new Set(['escape', 'pan-arrows', 'nudge', 'resize-keys', 'opacity', 'save', 'pen-finish', 'pen-undo', 'guide-delete', 'paste-on-top']);
+const NOT_LISTED = new Set(['escape', 'pan-arrows', 'nudge', 'resize-keys', 'opacity', 'save', 'pen-finish', 'pen-undo', 'guide-delete', 'paste-on-top', 'points-finish', 'points-delete', 'points-nudge', 'points-all']);
 
 function fromShortcut(sc: Shortcut): Command[] {
   if (!sc.run || !sc.keys || sc.hold || NOT_LISTED.has(sc.id)) return [];

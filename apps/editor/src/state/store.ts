@@ -88,6 +88,8 @@ export interface EditorState {
    */
   pageViews: Record<string, SavedPageView>;
   transient: TransientStyles;
+  /** A vector layer whose points are being changed: drawn like this until the server has the change. */
+  vectorDraft: { id: string; svg: string } | null;
 
   agents: AgentPresence[];
   activity: ActivityEntry[];
@@ -171,6 +173,7 @@ export const useEditor = create<EditorState>(() => ({
   cameras: {},
   pageViews: {},
   transient: {},
+  vectorDraft: null,
   agents: [],
   activity: [],
   leftTab: 'layers',
@@ -212,8 +215,8 @@ export const setState = useEditor.setState;
  * Canvas layers listen here instead of to the whole store. A store subscription runs on every
  * update (each pan step, hover, streamed agent token), and with a few selectors per layer a large
  * page ran tens of thousands of them per update. Here a layer is told only when something it
- * renders from changed: its record, its parent's (the layout it sits in), its drag preview, or
- * whether its text is being edited.
+ * renders from changed: its record, its parent's (the layout it sits in), its drag preview, the
+ * points being dragged in it, or whether its text is being edited.
  */
 const layerListeners = new Map<string, Set<() => void>>();
 let layerUnsubscribe: (() => void) | null = null;
@@ -239,7 +242,8 @@ function notifyLayers(s: EditorState, prev: EditorState): void {
   const nodesChanged = nodes !== before;
   const transientChanged = s.transient !== prev.transient;
   const editingChanged = s.editingTextId !== prev.editingTextId;
-  if (!nodesChanged && !transientChanged && !editingChanged) return;
+  const draftChanged = s.vectorDraft !== prev.vectorDraft;
+  if (!nodesChanged && !transientChanged && !editingChanged && !draftChanged) return;
   const due: Array<Set<() => void>> = [];
   for (const [id, set] of layerListeners) {
     let changed = false;
@@ -250,6 +254,7 @@ function notifyLayers(s: EditorState, prev: EditorState): void {
     }
     if (!changed && transientChanged) changed = s.transient[id] !== prev.transient[id];
     if (!changed && editingChanged) changed = s.editingTextId === id || prev.editingTextId === id;
+    if (!changed && draftChanged) changed = s.vectorDraft?.id === id || prev.vectorDraft?.id === id;
     if (changed) due.push(set);
   }
   // Collected first: a listener may re-render and (un)subscribe layers while this runs.

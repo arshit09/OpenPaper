@@ -49,7 +49,7 @@ describe('OpenPaper MCP server', () => {
 
   it('lists Paper-compatible tools and instructions', async () => {
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(68);
+    expect(tools).toHaveLength(70);
     const names = tools.map((t) => t.name);
     for (const n of ['write_html', 'create_artboard', 'get_screenshot', 'get_jsx', 'finish_working_on_nodes', 'find_nodes', 'set_tokens', 'create_folder', 'move_resources', 'archive_resources', 'unarchive_resources']) {
       expect(names).toContain(n);
@@ -405,7 +405,7 @@ describe('OpenPaper features through MCP', () => {
     );
     expect(set.errors).toEqual([{ nodeId: frame.id, error: expect.stringMatching(/not a vector layer/) }]);
     expect(body(await call('get_node_info', { fileId, nodeId: stageId })).layoutGuides).toEqual(guides);
-    expect(body(await call('get_node_info', { fileId, nodeId: icon.id })).vector).toEqual({ fill: null, stroke: 'var(--ink)', strokeWidth: 3 });
+    expect(body(await call('get_node_info', { fileId, nodeId: icon.id })).vector).toMatchObject({ fill: null, stroke: 'var(--ink)', strokeWidth: 3 });
     expect(body(await call('get_computed_styles', { fileId, nodeIds: [frame.id] })).styles[frame.id]).toMatchObject({ width: '150px', borderRadius: '12px', left: '10px' });
 
     const mask = await call('group_nodes', { fileId, nodeIds: [frame.id, icon.id], mask: true, name: 'Badge' });
@@ -419,6 +419,29 @@ describe('OpenPaper features through MCP', () => {
     expect(body(await call('get_basic_info', { fileId })).guides).toEqual({ x: [100, 200], y: [] });
     await call('update_pages', { fileId, updates: [{ pageId: page.pageId, guides: null }] });
     expect(body(await call('get_basic_info', { fileId })).guides).toBeUndefined();
+    await call('delete_nodes', { fileId, nodeIds: [stageId] });
+  });
+
+  it('combines shapes and changes their paths', async () => {
+    const html = '<div style="position:absolute;left:20px;top:20px;width:60px;height:60px;background:#ff0000"></div><div style="position:absolute;left:50px;top:50px;width:60px;height:60px;background:#0000ff;border-radius:50%"></div><p style="position:absolute;left:0;top:0">Hi</p>';
+    const stageId = body(await call('create_artboard', { fileId, name: 'Shapes', styles: { width: '300px', height: '200px', display: 'block', position: 'relative' } })).id;
+    await call('write_html', { fileId, targetNodeId: stageId, mode: 'insert-children', html });
+    const [square, dot, text] = body(await call('get_children', { fileId, nodeId: stageId })).children;
+
+    const refused = await call('combine_shapes', { fileId, nodeIds: [square.id, text.id], operation: 'union' });
+    expect(refused.isError).toBe(true);
+    const cut = body(await call('combine_shapes', { fileId, nodeIds: [dot.id, square.id], operation: 'subtract', name: 'Bite' }));
+    expect(cut).toMatchObject({ name: 'Bite', component: 'SVG', parentId: stageId, vector: { fill: '#ff0000', viewBox: [0, 0, 60, 60] } });
+    expect(cut.replacedNodeIds.sort()).toEqual([square.id, dot.id].sort());
+
+    const info = body(await call('get_node_info', { fileId, nodeId: cut.nodeId }));
+    expect(info.vector.paths).toEqual([{ index: 0, d: expect.stringMatching(/^M.*C.*Z$/) }]);
+    const moved = body(await call('set_vector_paths', { fileId, nodeId: cut.nodeId, paths: [{ index: 0, d: 'M10 0H60V80H10Z' }] }));
+    expect(moved.vector).toMatchObject({ viewBox: [10, 0, 50, 80], paths: [{ index: 0, d: expect.any(String) }] });
+    expect(body(await call('get_node_info', { fileId, nodeId: cut.nodeId }))).toMatchObject({ x: 30, y: 20, width: 50, height: 80 });
+    expect((await call('set_vector_paths', { fileId, nodeId: cut.nodeId, paths: [{ index: 0, d: 'nonsense' }] })).isError).toBe(true);
+    expect((await call('set_vector_paths', { fileId, nodeId: cut.nodeId, paths: [{ index: 4, d: 'M0 0H1' }] })).isError).toBe(true);
+    expect(body(await call('set_vector_paths', { fileId, nodeId: cut.nodeId, paths: [{ index: 0, d: '' }] }))).toMatchObject({ deleted: true });
     await call('delete_nodes', { fileId, nodeIds: [stageId] });
   });
 

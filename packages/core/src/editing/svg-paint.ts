@@ -1,9 +1,8 @@
-import { parseDocument } from 'htmlparser2';
-import render from 'dom-serializer';
-import { Element, type ChildNode } from 'domhandler';
+import type { Element } from 'domhandler';
 import { OpError } from '../model/ops.ts';
 import { displayName } from '../model/labels.ts';
 import type { Transaction } from '../model/transaction.ts';
+import { drawnShapes, renderDrawn, type DrawnShape } from '../vector/svg.ts';
 
 /** Colours and line width of a vector layer. They live in its markup, not in CSS on the layer. */
 
@@ -22,44 +21,16 @@ export interface SvgPaintPatch {
   strokeWidth?: number;
 }
 
-const SHAPES = new Set(['path', 'line', 'polyline', 'polygon', 'rect', 'circle', 'ellipse', 'text', 'tspan', 'use']);
-/** Drawings used by others (masks, clips, gradients): their colours mean something else. */
-const DEFINITIONS = new Set(['defs', 'mask', 'clippath', 'lineargradient', 'radialgradient', 'pattern', 'marker', 'symbol', 'filter']);
 /** Shapes that have an inside only on paper: a fill never shows on them. */
 const OPEN = new Set(['line']);
 
-type Paint = { fill: string; stroke: string; width: string };
-
-function declared(el: Element, prop: string): string | undefined {
-  const inStyle = new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i').exec(el.attribs.style ?? '')?.[1]?.trim();
-  return inStyle ?? el.attribs[prop];
-}
-
-/** Every drawn shape with the paint it ends up with (paint is inherited from groups and the root). */
-function shapesOf(markup: string): { nodes: ChildNode[]; root: Element | undefined; shapes: Array<{ el: Element; paint: Paint }> } {
-  const nodes = parseDocument(markup, { xmlMode: true, recognizeSelfClosing: true }).children;
-  const shapes: Array<{ el: Element; paint: Paint }> = [];
-  const walk = (list: ChildNode[], outer: Paint) => {
-    for (const el of list) {
-      if (!(el instanceof Element)) continue;
-      const name = el.name.toLowerCase();
-      if (DEFINITIONS.has(name)) continue;
-      const paint = { fill: declared(el, 'fill') ?? outer.fill, stroke: declared(el, 'stroke') ?? outer.stroke, width: declared(el, 'stroke-width') ?? outer.width };
-      if (SHAPES.has(name)) shapes.push({ el, paint });
-      walk(el.children, paint);
-    }
-  };
-  walk(nodes, { fill: '#000000', stroke: 'none', width: '1' });
-  return { nodes, root: nodes.find((n): n is Element => n instanceof Element), shapes };
-}
-
-const filled = (s: { el: Element; paint: Paint }) => s.paint.fill !== 'none' && !OPEN.has(s.el.name.toLowerCase());
-const stroked = (s: { paint: Paint }) => s.paint.stroke !== 'none';
+const filled = (s: DrawnShape) => s.paint.fill !== 'none' && !OPEN.has(s.el.name.toLowerCase());
+const stroked = (s: DrawnShape) => s.paint.stroke !== 'none';
 
 export function readSvgPaint(markup: string): SvgPaint {
-  const { shapes } = shapesOf(markup);
+  const { shapes } = drawnShapes(markup);
   const line = shapes.find(stroked);
-  const width = line ? parseFloat(line.paint.width) : NaN;
+  const width = line ? parseFloat(line.paint['stroke-width'] ?? '1') : NaN;
   return { fill: shapes.find(filled)?.paint.fill ?? null, stroke: line?.paint.stroke ?? null, strokeWidth: Number.isFinite(width) ? width : null };
 }
 
@@ -81,7 +52,7 @@ function setPaint(el: Element, prop: string, value: string): void {
  * new stroke to the ones with a stroke, so an icon's outline doesn't turn into a blob.
  */
 export function paintSvg(markup: string, patch: SvgPaintPatch): string {
-  const { nodes, root, shapes } = shapesOf(markup);
+  const { nodes, root, shapes } = drawnShapes(markup);
   if (!root) return markup;
   if (patch.fill !== undefined) {
     const targets = shapes.some(filled) ? shapes.filter(filled) : shapes.filter((s) => !OPEN.has(s.el.name.toLowerCase()));
@@ -96,7 +67,7 @@ export function paintSvg(markup: string, patch: SvgPaintPatch): string {
     const targets = patch.stroke ? shapes : shapes.filter(stroked);
     for (const s of targets) setPaint(s.el, 'stroke-width', width);
   }
-  return render(nodes, { xmlMode: true, selfClosingTags: true });
+  return renderDrawn(nodes);
 }
 
 const PAINT = /^[^<>"'`;{}]{1,200}$/;

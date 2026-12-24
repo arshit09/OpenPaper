@@ -12,29 +12,22 @@ function sameRect(a: Rect | null | undefined, b: Rect | null | undefined): boole
 const QUIET_FRAMES = 3;
 
 /**
- * Track on-screen rects of nodes. Layout can change without React knowing (fonts, images, live
- * builds, transitions, typing), so rects are re-measured every frame — but only while something
+ * Keep something measured on layers current. Layout can change without React knowing (fonts, images,
+ * live builds, transitions, typing), so it is measured again every frame — but only while something
  * changes: the loop sleeps after a few unchanged frames and wakes on any canvas change.
  */
-export function useScreenRects(ids: string[]): Record<string, Rect | null> {
+export function useMeasured<T>(ids: string[], read: () => T, same: (a: T, b: T) => boolean): T | null {
   const [, force] = useReducer((x: number) => x + 1, 0);
-  const rects = useRef<Record<string, Rect | null>>({});
+  const value = useRef<T | null>(null);
   const idsKey = ids.join('|');
   useLayoutEffect(() => {
-    // The camera counts too: page-anchored pins and gesture visuals are placed from it.
-    let cam = { ...camera() };
+    let first = true;
     const measure = (): boolean => {
-      const now = camera();
-      let changed = Object.keys(rects.current).length !== ids.length || now.x !== cam.x || now.y !== cam.y || now.zoom !== cam.zoom;
-      cam = { ...now };
-      const next: Record<string, Rect | null> = {};
-      for (const id of ids) {
-        const r = screenRectOf(id);
-        next[id] = r;
-        if (!sameRect(r, rects.current[id])) changed = true;
-      }
-      if (changed) rects.current = next;
-      return changed;
+      const next = read();
+      if (!first && same(next, value.current as T)) return false;
+      first = false;
+      value.current = next;
+      return true;
     };
     let frame = 0;
     let quiet = 0;
@@ -59,5 +52,17 @@ export function useScreenRects(ids: string[]): Record<string, Rect | null> {
       cancelAnimationFrame(frame);
     };
   }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  return rects.current;
+  return value.current;
+}
+
+const NO_RECTS: Record<string, Rect | null> = {};
+
+/** On-screen rects of layers. The camera counts too: page-anchored pins and gesture visuals are placed from it. */
+export function useScreenRects(ids: string[]): Record<string, Rect | null> {
+  const measured = useMeasured(
+    ids,
+    () => ({ cam: { ...camera() }, rects: Object.fromEntries(ids.map((id) => [id, screenRectOf(id)])) as Record<string, Rect | null> }),
+    (a, b) => a.cam.x === b.cam.x && a.cam.y === b.cam.y && a.cam.zoom === b.cam.zoom && ids.every((id) => sameRect(a.rects[id], b.rects[id]))
+  );
+  return measured?.rects ?? NO_RECTS;
 }

@@ -41,7 +41,7 @@ import { ColorSwatch } from '../../ui/ColorSwatch.tsx';
 import { bindingLabel } from '../hotkeys.ts';
 import { MAC } from '../shortcuts.ts';
 import { Select } from '../../ui/Select.tsx';
-import { ArrangeRow, FramePresets, LayoutGuidesSection, PresetSelect, ScaleSection, VectorSection } from './DesignSections.tsx';
+import { ArrangeRow, CombineRow, FramePresets, LayoutGuidesSection, PresetSelect, ScaleSection, VectorSection } from './DesignSections.tsx';
 import { apply, ColorField, common, Section, Segmented, StyleField, toHex } from './fields.tsx';
 
 /** The untruncated name for tooltips (text layers are named after their first 20 characters). */
@@ -301,6 +301,7 @@ export function Inspector() {
         </div>
         <div className="op-label op-truncate">{nodes.length === 1 ? first.component : 'Mixed selection'}</div>
         <ArrangeRow nodes={nodes} />
+        <CombineRow nodes={nodes} />
       </div>
 
       {tool === 'scale' && <ScaleSection nodes={nodes} />}

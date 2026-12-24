@@ -26,6 +26,7 @@ import {
   zoomAt,
 } from './interactions.ts';
 import { cameraForViewport, nextZoomLevel, visibleWorld } from './canvas-math.ts';
+import { vectorActive } from './vector-edit.ts';
 import { useDocumentFonts } from './fonts.ts';
 import { restartAnimations } from './motion.ts';
 import { getView, setView, useView } from '../view-prefs.ts';
@@ -254,7 +255,7 @@ export function Canvas() {
       }}
       onContextMenu={(e) => {
         e.preventDefault();
-        if (presented || gestureKind() || (e.target as HTMLElement).closest('[data-op-overlay-ui]')) return;
+        if (presented || gestureKind() || vectorActive() || (e.target as HTMLElement).closest('[data-op-overlay-ui]')) return;
         const s = getState();
         if (s.editingTextId) return;
         const target = pickTarget(e.clientX, e.clientY, e.ctrlKey || e.metaKey);

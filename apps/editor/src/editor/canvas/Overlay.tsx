@@ -5,6 +5,7 @@ import { setView, useView } from '../view-prefs.ts';
 import { worldToScreen, type Rect } from './geometry.ts';
 import { getGestureView, pressNode, subscribeGesture } from './interactions.ts';
 import { GestureOverlay } from './GestureOverlay.tsx';
+import { useVectorView, VectorOverlay } from './VectorOverlay.tsx';
 import { SelectionBox } from './SelectionBox.tsx';
 import { useScreenRects } from './screen-rects.ts';
 import { LiveCursors, LiveLayer } from './LiveLayer.tsx';
@@ -58,6 +59,7 @@ export const Overlay = memo(function Overlay() {
   const commentsHidden = useEditor((s) => s.commentsHidden);
   const gesture = useSyncExternalStore(subscribeGesture, getGestureView);
   const focus = useView((v) => v.focus);
+  const points = !!useVectorView();
 
   const agentBoards = agents.flatMap((a) => a.workingOn.map((id) => ({ a, id })));
   const boardAgents = new Map<string, AgentPresence[]>();
@@ -147,7 +149,7 @@ export const Overlay = memo(function Overlay() {
         />
       )}
 
-      <SelectionBox rects={rects} />
+      {points ? <VectorOverlay /> : <SelectionBox rects={rects} />}
 
       {/* Gesture visuals */}
       {gesture.marquee && <ScreenRect world={gesture.marquee} style={{ background: 'rgba(13,153,255,0.08)', outline: '1px solid var(--op-selection)' }} />}
@@ -195,7 +197,7 @@ export const Overlay = memo(function Overlay() {
       <LiveCursors />
 
       {/* Ask the agent about the selection (on top of pins and cursors) */}
-      {!gesture.marquee && <SelectionPrompt rects={rects} />}
+      {!gesture.marquee && !points && <SelectionPrompt rects={rects} />}
     </div>
   );
 });

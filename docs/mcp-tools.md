@@ -1,6 +1,6 @@
 # OpenPaper MCP tools
 
-OpenPaper exposes 68 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
+OpenPaper exposes 70 tools: Paper's MCP tools (same names, parameters and response shapes), then OpenPaper's own, marked "OpenPaper extension".
 Generated from the tool definitions in `packages/server/src/tools/` (`npx tsx packages/server/scripts/gen-docs.ts`) — do not edit by hand.
 
 - **Streamable HTTP:** `http://127.0.0.1:29880/mcp` (while OpenPaper is running)
@@ -696,6 +696,35 @@ OpenPaper extension. Remove frames but keep what's in them: each frame's childre
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `nodeIds` | string[] | yes | Frames to ungroup. |
+| `fileId` | string | yes | The file to operate on. |
+
+## `combine_shapes`
+
+_File-scoped · destructive_ · `openpaper combine-shapes`
+
+OpenPaper extension. Make one SVG layer out of shapes that share a parent: rectangles, ellipses (a border-radius of 50%), SVG layers, and frames that only group shapes. The originals are replaced.
+- union: everything they cover. subtract: the lowest one (first in the layer order) with the others cut out of it. intersect: only where all of them overlap. exclude: everything but where they overlap.
+- flatten: one SVG layer holding each shape as its own path with its own paint. A single rectangle or ellipse becomes an SVG layer in place and keeps its id, so its path can be edited with set_vector_paths.
+The result has the look of the top shape (of the lowest one when subtracting). Text, images and shapes filled with an image or a radial gradient can't be combined. Returns the new layer with its paths.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeIds` | string[] | yes | The shapes. They must have the same parent; every operation but flatten needs two or more. |
+| `operation` | "union" \| "subtract" \| "intersect" \| "exclude" \| "flatten" | yes | How to combine them. |
+| `name` | string |  | Layer name for the result (default: the operation, e.g. "Union"). |
+| `fileId` | string | yes | The file to operate on. |
+
+## `set_vector_paths`
+
+_File-scoped · destructive_ · `openpaper set-vector-paths`
+
+OpenPaper extension. Change the shapes an SVG layer draws, point by point, without replacing the layer. get_node_info lists the shapes under vector.paths, each with an index and its outline as path data in the coordinates of the drawing's viewBox. Pass back the ones to change with new path data (d); an empty d removes that shape.
+The layer's box follows what is drawn, and everything you didn't change stays where it is on the canvas. For a rectangle or an ellipse, call combine_shapes with operation "flatten" first.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `nodeId` | string | yes | The SVG layer. |
+| `paths` | { index: integer, d: string }[] | yes |  |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `set_node_properties`

@@ -7,9 +7,11 @@ import { isMacPlatform, matchBinding, type Modifier } from './hotkeys.ts';
 import * as act from './actions.ts';
 import * as arrange from './arrange-actions.ts';
 import { finishPen, penActive, penUndo } from './canvas/pen.ts';
+import { finishVector, vectorActive, vectorDelete, vectorNudge, vectorPointsSelected, vectorSelectAll } from './canvas/vector-edit.ts';
 import { armPasteOnTop, pasteToReplace } from './clipboard.ts';
 import { presentArtboards } from './present-actions.ts';
 import { selectMatching } from './select-actions.ts';
+import * as shape from './shape-actions.ts';
 import { getView, setPrefs, setView, type ViewPrefs } from './view-prefs.ts';
 import { deleteGuide, toggleFocus } from './view-actions.ts';
 
@@ -97,6 +99,25 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'tool-pen', group: 'Tools', label: 'Pen (click for corners, drag for curves)', keys: ['Shift+P'], run: tool('pen') },
   { id: 'pen-finish', group: 'Tools', label: 'Finish the pen’s path', keys: ['Enter'], when: penActive, run: () => void finishPen() },
   { id: 'pen-undo', group: 'Tools', label: 'Take back the pen’s last point', keys: ['Backspace', 'Delete', 'Mod+Z'], show: ['Backspace'], repeat: true, when: penActive, run: penUndo },
+  { id: 'points-finish', group: 'Tools', label: 'Finish editing points', keys: ['Enter', 'Escape'], when: () => vectorActive() && !gestureKind(), run: finishVector },
+  { id: 'points-delete', group: 'Tools', label: 'Delete the selected points', keys: ['Delete', 'Backspace'], show: ['Delete'], when: vectorActive, run: vectorDelete },
+  {
+    id: 'points-nudge',
+    group: 'Tools',
+    label: 'Nudge the selected points (Shift: a bigger step)',
+    keys: ARROWS,
+    show: ['Arrows'],
+    tolerate: ['Shift'],
+    repeat: true,
+    when: vectorPointsSelected,
+    run: (e) => {
+      const { dx, dy } = arrow(e, step(e));
+      vectorNudge(dx, dy);
+    },
+  },
+  { id: 'points-all', group: 'Tools', label: 'Select all points', keys: ['Mod+A'], when: vectorActive, run: vectorSelectAll },
+  { id: 'points-drag', group: 'Tools', label: 'Pull curve handles out of a point / bend one side only', gestures: ['Alt+Drag point', 'Alt+Drag handle'] },
+  { id: 'points-switch', group: 'Tools', label: 'Corner to curve and back / add a point', gestures: ['Double-click point', 'Click line'] },
   { id: 'tool-comment', group: 'Tools', label: 'Comment', keys: ['C', 'Y'], run: tool('comment') },
   { id: 'shaders', group: 'Tools', label: 'Shaders', keys: ['S'], run: (_e, s) => setState({ showShaders: !s.showShaders }) },
   { id: 'eyedropper', group: 'Tools', label: 'Pick color (fills the selection, or copies it)', keys: ['I'], run: () => void act.eyedropper() },
@@ -258,11 +279,11 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'select-all', group: 'Selection', label: 'Select all', keys: ['Mod+A'], run: act.selectAll },
   { id: 'select-others', group: 'Selection', label: 'Select others', keys: ['Mod+Shift+A'], run: act.selectOthers },
   { id: 'select-next', group: 'Selection', label: 'Select next / previous', keys: ['Tab', 'Shift+Tab'], each: ['Select next', 'Select previous'], repeat: true, run: (e) => act.selectSibling(e.shiftKey ? -1 : 1) },
-  { id: 'select-children', group: 'Selection', label: 'Select children / edit text', keys: ['Enter'], repeat: true, run: act.selectChildren },
+  { id: 'select-children', group: 'Selection', label: 'Select children / edit text or points', keys: ['Enter'], repeat: true, run: act.selectChildren },
   { id: 'select-parent', group: 'Selection', label: 'Select parent', keys: ['Shift+Enter', '\\'], repeat: true, run: act.selectParent },
   { id: 'select-add', group: 'Selection', label: 'Add to / remove from selection', gestures: ['Shift+Click'] },
   { id: 'select-deep', group: 'Selection', label: 'Select inside frames', gestures: ['Mod+Click'] },
-  { id: 'select-drill', group: 'Selection', label: 'Select one level deeper / edit text', gestures: ['Double-click'] },
+  { id: 'select-drill', group: 'Selection', label: 'Select one level deeper / edit text or points', gestures: ['Double-click'] },
   { id: 'select-area', group: 'Selection', label: 'Select an area', gestures: ['Drag on empty canvas'] },
   { id: 'select-area-deep', group: 'Selection', label: 'Select an area inside frames', gestures: ['Mod+Drag'] },
   { id: 'select-range', group: 'Selection', label: 'Select a range in the layer list / add one', gestures: ['Shift+Click', 'Mod+Click'] },
@@ -388,6 +409,11 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'tidy', group: 'Arrange', label: 'Tidy up: even gaps, or a grid', keys: [MAC ? 'Ctrl+Alt+T' : 'Mod+Alt+Shift+T'], when: hasSelection, run: arrange.tidyUp },
   { id: 'repeat-grid', group: 'Arrange', label: 'Repeat in a grid', keys: ['Alt+G'], when: hasSelection, run: () => setView({ dialog: 'repeat' }) },
   { id: 'mask', group: 'Arrange', label: 'Use the bottom layer as a mask', keys: [MAC ? 'Ctrl+Mod+M' : 'Mod+Alt+M'], when: hasSelection, run: () => void arrange.mask() },
+  { id: 'union', group: 'Arrange', label: 'Union: join shapes into one', keys: ['Mod+Alt+U'], when: hasSelection, run: () => void shape.combine('union') },
+  { id: 'subtract', group: 'Arrange', label: 'Subtract: cut the shapes on top out of the bottom one', keys: ['Mod+Alt+S'], when: hasSelection, run: () => void shape.combine('subtract') },
+  { id: 'intersect', group: 'Arrange', label: 'Intersect: keep where shapes overlap', keys: ['Mod+Alt+I'], when: hasSelection, run: () => void shape.combine('intersect') },
+  { id: 'exclude', group: 'Arrange', label: 'Exclude: keep where shapes don’t overlap', keys: ['Mod+Alt+X'], when: hasSelection, run: () => void shape.combine('exclude') },
+  { id: 'flatten', group: 'Arrange', label: 'Flatten into one vector', keys: ['Mod+E'], when: hasSelection, run: () => void shape.flatten() },
   { id: 'flip-x', group: 'Arrange', label: 'Flip horizontal', keys: ['Shift+H'], when: hasSelection, run: () => act.flip('x') },
   { id: 'flip-y', group: 'Arrange', label: 'Flip vertical', keys: ['Shift+V'], when: hasSelection, run: () => act.flip('y') },
   { id: 'resize-fit', group: 'Arrange', label: 'Resize to fit content', keys: ['Mod+Alt+Shift+R'], when: hasSelection, run: () => act.resizeToFit() },

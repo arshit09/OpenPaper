@@ -7,6 +7,8 @@ import type { LayoutMap, MeasuredBox, NodeRecord, PageListItem } from '../model/
 import { FREEFORM_DISPLAY, isFreeform } from '../model/layout.ts';
 import { pxValue } from '../styles/css.ts';
 import { filterTokens, tokenCssName } from '../tokens/tokens.ts';
+import { formatPath } from '../vector/path.ts';
+import { readVector } from '../vector/svg.ts';
 
 /** Caps used by read tools (Paper-compatible). */
 export const LIMITS = {
@@ -18,6 +20,8 @@ export const LIMITS = {
   resources: 50,
   resourcesMax: 200,
   commentThreads: 50,
+  /** Characters of a drawing's path data. */
+  pathData: 6000,
 } as const;
 
 export interface Position {
@@ -215,8 +219,28 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
   if (shader) out.shader = { type: shader.name, props: node.props ?? {} };
   // OpenPaper extensions: columns, rows and grids on a frame, and the colours of a drawing (set_node_properties sets both).
   if (node.layoutGuides?.length) out.layoutGuides = node.layoutGuides;
-  if (node.component === 'SVG' && node.svg) out.vector = readSvgPaint(node.svg);
+  if (node.component === 'SVG' && node.svg) out.vector = vectorInfo(node);
   return out;
+}
+
+/** Colours of a drawing, and its shapes as path data in the coordinates of its viewBox (combine_shapes, set_vector_paths). */
+export function vectorInfo(node: NodeRecord) {
+  const { view, shapes } = readVector(node.svg ?? '');
+  const paths: Array<{ index: number; d: string }> = [];
+  let room = LIMITS.pathData;
+  for (const s of shapes) {
+    const d = formatPath(s.paths);
+    room -= d.length;
+    if (room < 0) break;
+    paths.push({ index: s.index, d });
+  }
+  const left = shapes.length - paths.length;
+  return {
+    ...readSvgPaint(node.svg ?? ''),
+    viewBox: view ? [view.x, view.y, view.width, view.height] : null,
+    paths,
+    ...(left ? { truncated: true, truncatedMessage: `Showing the paths of ${paths.length} of ${shapes.length} shapes` } : {}),
+  };
 }
 
 export function childrenInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap | null) {

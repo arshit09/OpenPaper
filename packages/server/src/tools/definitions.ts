@@ -24,6 +24,7 @@ import { groupNodes, setNodeProperties, ungroupNodes } from './layer-tools.ts';
 import { addLiveSite, listLiveSites, removeLiveSite, updateLiveSite } from './site-tools.ts';
 import { findNodes, getBasicInfo, getChildren, getComputedStyles, getFillImage, getFontFamilyInfo, getJsx, getNodeInfo, getScreenshot, getSelection, getTreeSummary } from './read-tools.ts';
 import { updateShader } from './shader-tools.ts';
+import { combineShapesTool, setVectorPaths } from './shape-tools.ts';
 import { createTokens, getTokens, setTokens } from './token-tools.ts';
 import {
   getVersionHistory,
@@ -91,6 +92,8 @@ export const TOOLS: readonly Tool[] = [
   deletePages,
   groupNodes,
   ungroupNodes,
+  combineShapesTool,
+  setVectorPaths,
   setNodeProperties,
   createCommentThread,
   replyToCommentThread,

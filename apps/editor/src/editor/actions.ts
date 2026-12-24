@@ -5,6 +5,7 @@ import { client, command, refuseReadOnly } from '../sync/session.ts';
 import { askText } from '../ui/AskDialog.tsx';
 import { chainOf, elementFor, layoutBox, paddingBox, rectsIntersect, unionRects, viewportRect, worldRectOf, type Rect } from './canvas/geometry.ts';
 import { fitRect } from './canvas/interactions.ts';
+import { startVector } from './canvas/vector-edit.ts';
 import { fitCamera, inferFlex, opacityFromDigits, readingOrder } from './canvas/canvas-math.ts';
 import { insertImageFiles, PLACEABLE_FILES } from './clipboard.ts';
 import { copyStep, rememberCopies } from './copies.ts';
@@ -223,6 +224,7 @@ export function selectChildren() {
   const node = s.selection.length === 1 ? s.doc?.nodes[s.selection[0]!] : undefined;
   if (!node) return;
   if (node.component === 'Text') setState({ editingTextId: node.id });
+  else if (node.component === 'SVG') startVector(node.id);
   else if (node.children.length) setState({ selection: [...node.children] });
 }
 

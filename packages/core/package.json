@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "private": true,
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts"
   },
@@ -18,6 +19,7 @@
     "fzstd": "0.1.1",
     "htmlparser2": "12.0.0",
     "kiwi-schema": "0.5.0",
+    "path-bool": "1.0.5",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -11,8 +11,13 @@ import {
   LayoutGrid,
   Plus,
   RotateCwSquare,
+  SquaresExclude,
+  SquaresIntersect,
+  SquaresSubtract,
+  SquaresUnite,
   TrianglesCenterlineDashedHorizontal,
   TrianglesCenterlineDashedVertical,
+  VectorSquare,
   X,
 } from 'lucide-react';
 import { findFreeSpot, FREEFORM_DISPLAY, pxValue, readSvgPaint, type LayoutGuide, type NodeRecord, type SvgPaintPatch } from '@openpaper/core';
@@ -22,6 +27,7 @@ import { Select } from '../../ui/Select.tsx';
 import { artboards, isPositioned, px, reveal, shiftStyles } from '../actions.ts';
 import { unionRects, viewportRect, worldRectOf, type Rect } from '../canvas/geometry.ts';
 import { commandById, runCommand } from '../commands.ts';
+import { hasPoints } from '../shape-actions.ts';
 import { setPrefs, useView } from '../view-prefs.ts';
 import { apply, ColorInput, NumberField, Section } from './fields.tsx';
 
@@ -74,6 +80,33 @@ export function ArrangeRow({ nodes }: { nodes: NodeRecord[] }) {
   );
 }
 
+const COMBINE = [
+  { id: 'union', icon: SquaresUnite },
+  { id: 'subtract', icon: SquaresSubtract },
+  { id: 'intersect', icon: SquaresIntersect },
+  { id: 'exclude', icon: SquaresExclude },
+  { id: 'flatten', icon: VectorSquare },
+];
+
+/** One shape out of several, when all of them have one. */
+export function CombineRow({ nodes }: { nodes: NodeRecord[] }) {
+  const doc = useEditor((s) => s.doc);
+  const isShape = (n: NodeRecord | undefined): boolean => !!n && (hasPoints(n) || (n.component === 'Frame' && n.styles.backgroundColor === undefined && n.children.every((id) => isShape(doc?.nodes[id]))));
+  if (nodes.length < 2 || !nodes.every(isShape)) return null;
+  return (
+    <div className="op-combine-row" role="toolbar" aria-label="Combine shapes">
+      {COMBINE.map(({ id, icon: Icon }) => {
+        const c = commandById(id)!;
+        return (
+          <button key={id} className="op-icon-btn small" title={`${c.label}${c.keys ? ` (${c.keys})` : ''}`} aria-label={c.label} onClick={() => runCommand(c)}>
+            <Icon size={14} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 // ---- scaling ------------------------------------------------------------------------------------------------
 
 /** With the Scale tool: everything in the selection grows by a factor. */
@@ -121,8 +154,15 @@ export function VectorSection({ nodes }: { nodes: NodeRecord[] }) {
   const paints = useMemo(() => nodes.map((n) => readSvgPaint(n.svg ?? '')), [nodes]);
   const set = (paint: SvgPaintPatch) => command({ type: 'setSvgPaint', nodeIds: nodes.map((n) => n.id), paint }).catch(() => {});
   const strokes = paints.map((p) => p.stroke ?? undefined);
+  const edit = commandById('edit-points')!;
   return (
     <Section title="Vector">
+      {nodes.length === 1 && (
+        <button className="op-btn outline" title="Enter, or double-click the drawing" onClick={() => runCommand(edit)}>
+          <VectorSquare size={13} />
+          Edit points
+        </button>
+      )}
       <ColorInput label="Fill" value={same(paints.map((p) => p.fill ?? undefined))} onCommit={(fill) => set({ fill })} />
       <ColorInput label="Stroke" value={same(strokes)} onCommit={(stroke) => set({ stroke })} />
       {strokes.some(Boolean) && (

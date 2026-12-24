@@ -2,6 +2,9 @@ import type { NewNode } from '../model/ops.ts';
 import type { LayoutGuide, RulerGuides, TextRun, TokenType } from '../model/types.ts';
 import type { StyleInput } from '../editing/styles.ts';
 import type { SvgPaintPatch } from '../editing/svg-paint.ts';
+import type { CombineOperation } from '../vector/operations.ts';
+import type { Bounds } from '../vector/path.ts';
+import type { VectorEdit } from '../vector/svg.ts';
 
 /**
  * Edits the editor UI sends to the server. Each runs one of the core edits that MCP tools use too, so a change
@@ -50,6 +53,10 @@ export type EditorCommand =
   | { type: 'scale'; items: Array<{ nodeId: string; factor: number; styles?: StyleInput }> }
   /** Vector layers: colours and line width of the drawing (null takes the fill or stroke off). */
   | { type: 'setSvgPaint'; nodeIds: string[]; paint: SvgPaintPatch }
+  /** Make one vector shape of several layers. boxes: where they are laid out in their parent (for sizes the styles leave open). */
+  | { type: 'combine'; nodeIds: string[]; operation: CombineOperation | 'flatten'; boxes?: Record<string, Bounds> }
+  /** Vector layers: move, add and delete points. Outlines are in the drawing's own coordinates; box: the layer as laid out. */
+  | { type: 'editVector'; nodeId: string; edits: VectorEdit[]; box?: Bounds }
   /** Frames: columns, rows and grids to line layers up with (null takes them off). */
   | { type: 'setLayoutGuides'; nodeIds: string[]; guides: LayoutGuide[] | null }
   /** The bottom layer clips the others to its shape. */
@@ -82,6 +89,7 @@ export interface CommandResults {
   duplicate: { ids: string[] };
   repeat: { ids: string[] };
   mask: { ids: string[] };
+  combine: { ids: string[] };
   group: { ids: string[] };
   ungroup: { ids: string[] };
   createPage: { pageId: string };

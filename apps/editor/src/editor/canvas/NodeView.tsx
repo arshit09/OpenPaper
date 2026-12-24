@@ -91,11 +91,16 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   });
   const transient = useSyncExternalStore(subscribe, () => getState().transient[id]);
   const editing = useSyncExternalStore(subscribe, () => getState().editingTextId === id);
+  // Its points are being dragged: drawn as they are now, also past the box, which follows afterwards.
+  const draft = useSyncExternalStore(subscribe, () => {
+    const d = getState().vectorDraft;
+    return d?.id === id ? d.svg : undefined;
+  });
 
   if (!node) return null;
-  const spec = renderSpec(node, parentKind, renderContext);
+  const spec = renderSpec(draft === undefined ? node : { ...node, svg: draft }, parentKind, renderContext);
   const ref = (el: Element | null) => registerLayer(node.id, el);
-  const style = (transient ? { ...spec.style, ...transient } : spec.style) as CSSProperties;
+  const style = (transient || draft !== undefined ? { ...spec.style, ...transient, ...(draft === undefined ? {} : { overflow: 'visible' }) } : spec.style) as CSSProperties;
 
   if (spec.kind === 'svg') return <SvgNode markup={spec.svg!} style={style} id={node.id} />;
   if (spec.kind === 'shader') return <ShaderNode node={node} style={style} />;
