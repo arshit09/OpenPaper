@@ -1,6 +1,7 @@
 import { parseDocument } from 'htmlparser2';
 import { Element, Text, type ChildNode } from 'domhandler';
 import { computedStyles } from '../query/info.ts';
+import { listStyle, textBlocks, type TextBlock, type TextPart } from '../model/text-lists.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord, TextRun } from '../model/types.ts';
 import { isArtboard } from '../model/tree.ts';
@@ -55,7 +56,7 @@ function elementStyles(reader: DocReader, node: NodeRecord, isRoot: boolean, opt
   const s: StyleMap = shaderDef(node.component) ? { ...base } : { boxSizing: 'border-box', ...base };
   if (node.component === 'Text') {
     const text = node.textValue ?? '';
-    if (!/ {2}|\n/.test(text)) delete s.whiteSpace;
+    if (!(node.textLists ? / {2}/ : / {2}|\n/).test(text)) delete s.whiteSpace;
   }
   for (const [k, v] of Object.entries(s)) {
     if (DROP_DEFAULTS[k]?.includes(v)) delete s[k];
@@ -209,18 +210,57 @@ function textLines(text: string): string[] {
   });
 }
 
+/** ` className="…" style={{ … }}` of an element inside a text. */
+async function styleAttrs(style: StyleMap, ctx: Ctx): Promise<string> {
+  if (ctx.opts.format !== 'tailwind') return ` style=${styleObject(style, true)}`;
+  const { className, style: rest } = await classesAndStyle(style, ctx.opts);
+  return `${className ? ` className="${className}"` : ''}${Object.keys(rest).length ? ` style=${styleObject(rest, false)}` : ''}`;
+}
+
+/** Lines of a text with lists, on one line of code so spaces survive. */
+async function inlineLines(lines: ReadonlyArray<readonly TextPart[]>, ctx: Ctx): Promise<string> {
+  let out = '';
+  for (const [i, parts] of lines.entries()) {
+    for (const p of parts) {
+      const body = escapeJsxText(p.text).replace(/ {2,}/g, (m) => `{'${m}'}`);
+      out += Object.keys(p.style).length ? `<span${await styleAttrs(p.style, ctx)}>${body}</span>` : body;
+    }
+    if (i < lines.length - 1 || !parts.length) out += '<br />';
+  }
+  return out;
+}
+
+/** Text with lists: <div> lines and real <ul> / <ol>. */
+async function blockLines(blocks: readonly TextBlock[], ctx: Ctx): Promise<string[]> {
+  const out: string[] = [];
+  for (const b of blocks) {
+    if (b.kind === 'line') {
+      out.push(`<div>${await inlineLines([b.parts], ctx)}</div>`);
+      continue;
+    }
+    const tag = b.type === 'number' ? 'ol' : 'ul';
+    out.push(`<${tag}${await styleAttrs(listStyle(b.type, b.level), ctx)}>`);
+    for (const item of b.items) {
+      const text = await inlineLines(item.lines, ctx);
+      if (!item.lists.length) {
+        out.push(`  <li>${text}</li>`);
+        continue;
+      }
+      const inner = [text.replace(/^ | $/g, "{' '}"), ...(await blockLines(item.lists, ctx))];
+      out.push('  <li>', ...inner.map((l) => `    ${l}`), '  </li>');
+    }
+    out.push(`</${tag}>`);
+  }
+  return out;
+}
+
 /** Rich text as JSX lines: styled runs become inline <span>s, kept on one line so spaces survive. */
 async function runLines(runs: readonly TextRun[], ctx: Ctx): Promise<string[]> {
   const lines: string[] = [];
   let line = '';
   for (const run of runs) {
     let open = '';
-    if (run.styles && Object.keys(run.styles).length) {
-      if (ctx.opts.format === 'tailwind') {
-        const { className, style } = await classesAndStyle(run.styles, ctx.opts);
-        open = `<span${className ? ` className="${className}"` : ''}${Object.keys(style).length ? ` style=${styleObject(style, false)}` : ''}>`;
-      } else open = `<span style=${styleObject(run.styles, true)}>`;
-    }
+    if (run.styles && Object.keys(run.styles).length) open = `<span${await styleAttrs(run.styles, ctx)}>`;
     run.text.split('\n').forEach((part, i) => {
       if (i > 0) {
         lines.push(`${line}<br />`);
@@ -345,7 +385,8 @@ async function emitNode(node: NodeRecord, ctx: Ctx, depth: number, isRoot: boole
   if (node.component === 'Text') {
     const text = node.textValue ?? '';
     if (!text) return [`${open} />`];
-    const lines = node.textRuns?.length ? await runLines(node.textRuns, ctx) : textLines(text);
+    const blocks = textBlocks(node);
+    const lines = blocks ? await blockLines(blocks, ctx) : node.textRuns?.length ? await runLines(node.textRuns, ctx) : textLines(text);
     return [`${open}>`, ...lines.map((l) => `${ind}  ${l}`), `${ind}</div>`];
   }
   const children: string[] = [];

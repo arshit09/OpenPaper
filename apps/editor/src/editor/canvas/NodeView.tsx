@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react';
-import { parentKindOf, renderSpec, scopeSvgIds, splitSvgMarkup, svgAttrToReact } from '@openpaper/core';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react';
+import { listStyle, parentKindOf, renderSpec, scopeSvgIds, splitSvgMarkup, svgAttrToReact, type TextBlock, type TextPart } from '@openpaper/core';
 import { getState, subscribeLayer, useEditor } from '../../state/store.ts';
 import { renderContext } from './render-context.ts';
 import { registerLayer } from './geometry.ts';
@@ -78,6 +78,42 @@ const VideoNode = memo(function VideoNode({ id, style, src, loop, speed }: { id:
   );
 });
 
+/** Styled parts of a text as inline spans (same markup as runsHtml in core). */
+function Parts({ parts }: { parts: readonly TextPart[] }) {
+  return parts.map((p, i) =>
+    Object.keys(p.style).length ? (
+      <span key={i} style={p.style as CSSProperties}>
+        {p.text}
+      </span>
+    ) : (
+      p.text
+    )
+  );
+}
+
+/** Text with lists (same markup as blocksHtml in core). */
+function Blocks({ blocks }: { blocks: readonly TextBlock[] }) {
+  return blocks.map((b, i) => {
+    if (b.kind === 'line') return <div key={i}>{b.parts.length ? <Parts parts={b.parts} /> : <br />}</div>;
+    const Tag = b.type === 'number' ? 'ol' : 'ul';
+    return (
+      <Tag key={i} style={listStyle(b.type, b.level) as CSSProperties}>
+        {b.items.map((item, k) => (
+          <li key={k}>
+            {item.lines.map((parts, l) => (
+              <Fragment key={l}>
+                <Parts parts={parts} />
+                {(l < item.lines.length - 1 || !parts.length) && <br />}
+              </Fragment>
+            ))}
+            <Blocks blocks={item.lists} />
+          </li>
+        ))}
+      </Tag>
+    );
+  });
+}
+
 /** Renders one design node (and its subtree) as real DOM. */
 export const NodeView = memo(function NodeView({ id }: { id: string }) {
   // Woken only by changes to this layer (see subscribeLayer), not by every store update.
@@ -112,17 +148,7 @@ export const NodeView = memo(function NodeView({ id }: { id: string }) {
   if (spec.kind === 'text') {
     return (
       <div ref={ref} data-op-id={node.id} style={editing ? { ...style, visibility: 'hidden' } : style}>
-        {spec.runs
-          ? spec.runs.map((r, i) =>
-              Object.keys(r.style).length ? (
-                <span key={i} style={r.style as CSSProperties}>
-                  {r.text}
-                </span>
-              ) : (
-                r.text
-              )
-            )
-          : spec.text}
+        {spec.blocks ? <Blocks blocks={spec.blocks} /> : spec.runs ? <Parts parts={spec.runs} /> : spec.text}
       </div>
     );
   }

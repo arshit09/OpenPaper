@@ -22,8 +22,11 @@ import {
   renameLayer,
   runsText,
   setText,
+  setTextList,
   settleInSection,
   type StyleInput,
+  textLineCount,
+  type TextListLine,
   type TextRun,
   type Transaction,
   unsupportedRunProps,
@@ -288,13 +291,15 @@ export const setTextContent = defineTool({
   annotations: { destructiveHint: true },
   description: `Change the text of one or more Text nodes (component type "Text" only). Use it instead of write_html replace when only the copy changes. Supports batches.
 - textContent sets plain text: any mixed styles in the node are removed.
-- runs (OpenPaper extension) sets text with mixed styles in one call: the parts in order, each with optional inline styles that override the node's, e.g. [{ "text": "Made with " }, { "text": "love", "styles": { "color": "#FF3E3E", "fontWeight": "700" } }]. Runs can set color, fontFamily, fontSize, fontWeight, fontStyle, letterSpacing, textDecoration (and its longhands), textUnderlineOffset, textTransform and backgroundColor.`,
+- runs (OpenPaper extension) sets text with mixed styles in one call: the parts in order, each with optional inline styles that override the node's, e.g. [{ "text": "Made with " }, { "text": "love", "styles": { "color": "#FF3E3E", "fontWeight": "700" } }]. Runs can set color, fontFamily, fontSize, fontWeight, fontStyle, letterSpacing, textDecoration (and its longhands), textUnderlineOffset, textTransform and backgroundColor.
+- list (OpenPaper extension) turns every line into an item of a bulleted ("bullet") or numbered ("number") list, or back into plain lines ("none"). Give it alone to keep the text. Never type "•" or "1." yourself.
+- textLists does the same line by line, for nested lists or lists between paragraphs: one entry per line, null for a plain line, e.g. [null, { "type": "bullet" }, { "type": "bullet", "level": 1 }]. Without list and textLists every line stays what it was.`,
   input: z.object({
     updates: z
       .array(
         z.object({
           nodeId: z.string().describe('Text node id.'),
-          textContent: z.string().optional().describe('New text. Required unless runs is given.'),
+          textContent: z.string().optional().describe('New text; line breaks separate lines and list items. Required unless runs or a list is given.'),
           runs: z
             .array(
               z.object({
@@ -304,26 +309,56 @@ export const setTextContent = defineTool({
             )
             .optional()
             .describe('OpenPaper extension: the text as styled parts; their texts join to the new text.'),
+          list: z.enum(['bullet', 'number', 'none']).optional().describe('OpenPaper extension: make all lines a list of this kind, or plain lines.'),
+          textLists: z
+            .array(
+              z
+                .object({
+                  type: z.enum(['bullet', 'number']),
+                  level: z.number().int().min(0).optional().describe('How deep the item is; 0 (the default) is outermost.'),
+                  continued: z.boolean().optional().describe('Goes on with the item above, without a marker.'),
+                })
+                .nullable()
+            )
+            .optional()
+            .describe('OpenPaper extension: the list item each line is, in order; null for a plain line.'),
         })
       )
       .describe('One entry per text node.'),
   }),
   summarize: (a) => `Edited text in ${count(a.updates)} layer(s)`,
   async run(call) {
-    const items = call.args.updates as Array<{ nodeId: string; textContent?: string; runs?: Array<{ text: string; styles?: Record<string, string | number> }> }>;
+    const items = call.args.updates as Array<{
+      nodeId: string;
+      textContent?: string;
+      runs?: Array<{ text: string; styles?: Record<string, string | number> }>;
+      list?: 'bullet' | 'number' | 'none';
+      textLists?: Array<TextListLine | null>;
+    }>;
     if (!items.length) throw new ToolError('No updates provided');
-    const updates: Array<{ nodeId: string; textContent: string; textRuns?: TextRun[]; ignoredStyles?: string[] }> = [];
+    const updates: Array<{ nodeId: string; textContent: string; textRuns?: TextRun[]; textLists?: Array<TextListLine | null>; ignoredStyles?: string[] }> = [];
     const errors: Array<{ nodeId: string; error: string }> = [];
     transact(call, 'set_text_content', (tx) => {
-      for (const { nodeId, runs, textContent } of items) {
-        if (runs === undefined && textContent === undefined) errors.push({ nodeId, error: 'Give textContent or runs' });
+      for (const { nodeId, runs, textContent, list, textLists } of items) {
+        const changesText = runs !== undefined || textContent !== undefined;
+        if (!changesText && !list && !textLists) errors.push({ nodeId, error: 'Give textContent or runs' });
+        else if (list && textLists) errors.push({ nodeId, error: 'Give list or textLists, not both' });
         else if (runs !== undefined && textContent !== undefined && runsText(runs) !== textContent) {
           errors.push({ nodeId, error: 'textContent differs from the text of runs: give only runs' });
         } else {
-          const n = each(errors, nodeId, () => setText(tx, nodeId, runs !== undefined ? { runs } : { text: textContent! }));
+          const n = each(errors, nodeId, () => {
+            const now = tx.getNode(nodeId);
+            const content = runs ?? (changesText ? undefined : now?.textRuns);
+            const text = content ? runsText(content) : (textContent ?? now?.textValue ?? '');
+            const lines = textLineCount(text);
+            if (now && textLists && textLists.length !== lines) throw new OpError(`textLists has ${textLists.length} entries, but the text has ${lines} line(s)`);
+            if (changesText || textLists) setText(tx, nodeId, content ? { runs: content } : { text }, textLists);
+            if (list) setTextList(tx, [nodeId], list === 'none' ? null : list);
+            return tx.getNode(nodeId);
+          });
           if (!n) continue;
           const ignored = runs ? unsupportedRunProps(runs) : [];
-          updates.push({ nodeId, textContent: n.textValue ?? '', ...(n.textRuns ? { textRuns: n.textRuns } : {}), ...(ignored.length ? { ignoredStyles: ignored } : {}) });
+          updates.push({ nodeId, textContent: n.textValue ?? '', ...(n.textRuns ? { textRuns: n.textRuns } : {}), ...(n.textLists ? { textLists: n.textLists } : {}), ...(ignored.length ? { ignoredStyles: ignored } : {}) });
         }
       }
     });

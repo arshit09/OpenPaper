@@ -5,6 +5,7 @@ import { mergeKeyframes } from '../animation/keyframes.ts';
 import { assertOwnLayers, copyKeys, isPlacement } from '../model/components.ts';
 import { deleteSubtree, duplicateSubtree, OpError, patchStyles } from '../model/ops.ts';
 import type { Transaction } from '../model/transaction.ts';
+import { cloneLists } from '../model/text-lists.ts';
 import { cloneRuns } from '../model/text-runs.ts';
 import type { KeyframesRecord, NodeRecord } from '../model/types.ts';
 import { ancestorsOf, subtreeOf } from '../model/tree.ts';
@@ -114,6 +115,7 @@ function createRecord(tx: Transaction, n: ImportedNode, parentId: string, out: I
   };
   if (n.textValue !== undefined) record.textValue = n.textValue;
   if (n.textRuns) record.textRuns = cloneRuns(n.textRuns);
+  if (n.textLists) record.textLists = cloneLists(n.textLists);
   if (n.svg !== undefined) record.svg = n.svg;
   if (n.src !== undefined) record.src = n.src;
   if (n.html !== undefined) record.html = n.html;

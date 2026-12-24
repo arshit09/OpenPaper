@@ -11,6 +11,7 @@ import type {
 } from './types.ts';
 import { syncComponents } from './components.ts';
 import { formatNodeId, formatPageId } from './ids.ts';
+import { cloneLists } from './text-lists.ts';
 import { cloneRuns } from './text-runs.ts';
 import { applyPatch, KEYED_PARTS, WHOLE_PARTS, type KeyedChange, type KeyedPart, type KeyedRecords, type Patch, type WholePart, type WholeValues } from './patch.ts';
 
@@ -48,6 +49,7 @@ function cloneNode(n: NodeRecord): NodeRecord {
     styles: { ...n.styles },
     ...(n.attrs ? { attrs: { ...n.attrs } } : {}),
     ...(n.textRuns ? { textRuns: cloneRuns(n.textRuns) } : {}),
+    ...(n.textLists ? { textLists: cloneLists(n.textLists) } : {}),
     ...(n.imageGeneration ? { imageGeneration: { ...n.imageGeneration } } : {}),
   };
 }

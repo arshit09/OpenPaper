@@ -1,5 +1,6 @@
 import { displayName } from './labels.ts';
 import { OpError } from './errors.ts';
+import { cloneLists } from './text-lists.ts';
 import { cloneRuns } from './text-runs.ts';
 import { ancestorsOf, subtreeOf } from './tree.ts';
 import type { DocReader, Transaction } from './transaction.ts';
@@ -21,7 +22,7 @@ import type { InstanceLink, NodeRecord } from './types.ts';
 /** Parts of a layer that are its own or its component's as a whole. Style properties count one by one, as `styles.<property>`. */
 const PARTS = {
   label: ['label', 'labelIsModified'],
-  text: ['textValue', 'textRuns'],
+  text: ['textValue', 'textRuns', 'textLists'],
   drawing: ['component', 'svg'],
   src: ['src'],
   html: ['html'],
@@ -231,6 +232,7 @@ function mirror(tx: Transaction, source: NodeRecord, parentId: string): string {
     styles: { ...source.styles },
     ...(source.attrs ? { attrs: { ...source.attrs } } : {}),
     ...(source.textRuns ? { textRuns: cloneRuns(source.textRuns) } : {}),
+    ...(source.textLists ? { textLists: cloneLists(source.textLists) } : {}),
     ...(source.props ? { props: structuredClone(source.props) } : {}),
     ...(source.layoutGuides ? { layoutGuides: structuredClone(source.layoutGuides) } : {}),
     instance: { of: source.id },

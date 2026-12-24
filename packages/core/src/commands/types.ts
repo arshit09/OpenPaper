@@ -1,5 +1,5 @@
 import type { NewNode } from '../model/ops.ts';
-import type { LayoutGuide, RulerGuides, TextRun, TokenType } from '../model/types.ts';
+import type { LayoutGuide, RulerGuides, TextList, TextListLine, TextRun, TokenType } from '../model/types.ts';
 import type { StyleInput } from '../editing/styles.ts';
 import type { SvgPaintPatch } from '../editing/svg-paint.ts';
 import type { CombineOperation } from '../vector/operations.ts';
@@ -35,10 +35,15 @@ export type EditorCommand =
   | { type: 'setShaderProps'; nodeIds: string[]; preset?: string; patch?: Record<string, unknown> }
   /** Remember the animation time a shader is showing (not undoable). */
   | { type: 'setShaderFrame'; frames: Record<string, number> }
-  /** runs: rich text (text runs with inline styles); without them the node becomes plain `text`. */
-  | { type: 'setText'; nodeId: string; text: string; runs?: TextRun[] }
+  /**
+   * runs: rich text (text runs with inline styles); without them the node becomes plain `text`. lists: which lines
+   * are list items; without it every line stays what it was.
+   */
+  | { type: 'setText'; nodeId: string; text: string; runs?: TextRun[]; lists?: Array<TextListLine | null> }
   /** The same for several layers at once (find and replace): one undo step. */
   | { type: 'setTexts'; items: Array<{ nodeId: string; text: string; runs?: TextRun[] }> }
+  /** Text layers become a list, line by line (null: plain lines again). */
+  | { type: 'setTextList'; nodeIds: string[]; list: TextList | null }
   | { type: 'rename'; nodeId: string; name: string }
   | { type: 'renameLayers'; items: Array<{ nodeId: string; name: string }> }
   | { type: 'delete'; nodeIds: string[] }

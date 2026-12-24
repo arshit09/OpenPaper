@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { inlineRunStyles, normalizeRuns, parseInlineStyle, runsText, styleMapToCss, type StyleMap, type TextRun } from '@openpaper/core';
+import { normalizeRuns, type StyleMap } from '@openpaper/core';
 import { useEditor, getState, setState } from '../../state/store.ts';
 import { command } from '../../sync/session.ts';
 import { elementFor, worldRectOf } from './geometry.ts';
+import { backspaceItem, fillEditor, indentItem, inList, LIST_CSS, listFromMarker, readEditor, toggleList, type RichText } from './text-dom.ts';
 
 const COPIED = [
   'fontFamily',
@@ -25,66 +26,14 @@ const COPIED = [
   'fontVariant',
 ] as const;
 
-/** Fill the editor with the node's text: one span per styled run, tagged with its index. */
-function fillEditor(el: HTMLElement, text: string, runs: readonly TextRun[] | undefined) {
-  if (!runs?.length) {
-    el.textContent = text;
-    return;
-  }
-  el.replaceChildren(
-    ...runs.map((run, i) => {
-      if (!run.styles || !Object.keys(run.styles).length) return document.createTextNode(run.text);
-      const span = document.createElement('span');
-      span.style.cssText = styleMapToCss(run.styles);
-      span.dataset.run = String(i);
-      // As the browser wrote it: a span whose style changes while editing is read back from the DOM.
-      span.dataset.css = span.style.cssText;
-      span.textContent = run.text;
-      return span;
-    })
-  );
-}
-
-/**
- * The edited content as runs. Spans we rendered keep their run's exact styles (tokens included),
- * even when the browser splits them; formatting added while editing (Ctrl+B, …) is read from the DOM.
- */
-function readRuns(root: HTMLElement, source: readonly TextRun[] | undefined): TextRun[] {
-  const out: TextRun[] = [];
-  let endsWithBr = false;
-  const walk = (node: Node, styles: StyleMap) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      if (node.textContent) {
-        out.push({ text: node.textContent, styles });
-        endsWithBr = false;
-      }
-      return;
-    }
-    if (!(node instanceof HTMLElement)) return;
-    const tag = node.tagName.toLowerCase();
-    if (tag === 'br') {
-      out.push({ text: '\n', styles });
-      endsWithBr = true;
-      return;
-    }
-    // Some browsers put new lines in blocks.
-    if ((tag === 'div' || tag === 'p') && out.length && !runsText(out).endsWith('\n')) out.push({ text: '\n', styles });
-    const run = node.dataset.run !== undefined ? source?.[Number(node.dataset.run)] : undefined;
-    const next = run && node.style.cssText === node.dataset.css ? { ...styles, ...run.styles } : inlineRunStyles(tag, parseInlineStyle(node.getAttribute('style')), styles);
-    node.childNodes.forEach((c) => walk(c, next));
-  };
-  root.childNodes.forEach((c) => walk(c, {}));
-  // The browser adds a trailing <br> so an empty last line stays visible.
-  if (endsWithBr) out.pop();
-  return out;
-}
-
 /** In-place text editing over a Text node (same typography, scales with the canvas). */
 export function TextEditor() {
   const id = useEditor((s) => s.editingTextId);
   const ref = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<CSSProperties | null>(null);
-  const original = useRef<{ text: string; runs?: TextRun[]; styles: StyleMap }>({ text: '', styles: {} });
+  const original = useRef<RichText & { styles: StyleMap }>({ styles: {} });
+  /** What the editor started with: its HTML, and the styles its spans stand for. */
+  const filled = useRef<{ html: string; styles: StyleMap[] }>({ html: '', styles: [] });
 
   useLayoutEffect(() => {
     if (!id) {
@@ -116,13 +65,14 @@ export function TextEditor() {
     if (node.styles.width && node.styles.width !== 'fit-content' && node.styles.width !== 'max-content') s.width = rect.width;
     for (const k of COPIED) s[k] = (cs as unknown as Record<string, string>)[k]!;
     setStyle(s as CSSProperties);
-    original.current = { text: node.textValue ?? '', runs: node.textRuns, styles: node.styles };
+    original.current = node;
   }, [id]);
 
   useEffect(() => {
     const el = ref.current;
     if (!id || !el || !style) return;
-    fillEditor(el, original.current.text, original.current.runs);
+    const styles = fillEditor(el, original.current);
+    filled.current = { html: el.innerHTML, styles };
     el.focus();
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -138,46 +88,67 @@ export function TextEditor() {
     const editing = getState().editingTextId;
     if (!el || !editing) return;
     const before = original.current;
-    const runs = readRuns(el, before.runs);
-    const text = runsText(runs);
+    const { text, runs, lists } = readEditor(el, filled.current.styles);
+    const same = el.innerHTML === filled.current.html;
     setState({ editingTextId: null });
-    if (!text.trim() && !before.text) {
+    if (!text.trim() && !before.textValue) {
       void command({ type: 'delete', nodeIds: [editing] });
       return;
     }
+    if (same) return;
     const next = normalizeRuns(runs, before.styles);
     const rich = !!next.runs || Object.keys(next.hoist).length > 0;
-    if (text === before.text && !Object.keys(next.hoist).length && JSON.stringify(next.runs ?? null) === JSON.stringify(before.runs ?? null)) return;
-    void command(rich ? { type: 'setText', nodeId: editing, text, runs } : { type: 'setText', nodeId: editing, text });
+    const as = (v: unknown) => JSON.stringify(v ?? null);
+    if (text === before.textValue && !Object.keys(next.hoist).length && as(next.runs) === as(before.textRuns) && as(lists) === as(before.textLists)) return;
+    void command({ type: 'setText', nodeId: editing, text, ...(rich ? { runs } : {}), ...(lists || before.textLists ? { lists: lists ?? [] } : {}) });
   };
 
   return (
-    <div
-      ref={ref}
-      contentEditable
-      suppressContentEditableWarning
-      spellCheck={false}
-      data-op-overlay-ui
-      style={style}
-      onPointerDown={(e) => e.stopPropagation()}
-      onBlur={commit}
-      onPaste={(e) => {
-        // Pasted text takes the style where it lands; formatting from elsewhere is not kept.
-        e.preventDefault();
-        document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
-      }}
-      onDrop={(e) => e.preventDefault()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape' || (e.key === 'Enter' && (e.metaKey || e.ctrlKey))) {
+    <>
+      <style>{LIST_CSS}</style>
+      <div
+        ref={ref}
+        className="op-text-editor"
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck={false}
+        data-op-overlay-ui
+        style={style}
+        onPointerDown={(e) => e.stopPropagation()}
+        onBlur={commit}
+        onPaste={(e) => {
+          // Pasted text takes the style where it lands; formatting from elsewhere is not kept.
           e.preventDefault();
-          (e.currentTarget as HTMLElement).blur();
-        } else if (e.key === 'Enter') {
-          // A line break inside the paragraph, never a new block.
-          e.preventDefault();
-          document.execCommand('insertLineBreak');
-        }
-      }}
-    />
+          document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+        }}
+        onDrop={(e) => e.preventDefault()}
+        onInput={(e) => {
+          const { inputType, data } = e.nativeEvent as InputEvent;
+          if (inputType === 'insertText' && data === ' ') listFromMarker(e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          const el = e.currentTarget;
+          const mod = e.metaKey || e.ctrlKey;
+          // Keys that belong to the input method (choosing a word) are not ours.
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Escape' || (e.key === 'Enter' && mod)) {
+            e.preventDefault();
+            el.blur();
+          } else if (e.key === 'Enter') {
+            // A line of its own, so it can be a list item; Shift+Enter goes on with the same item.
+            e.preventDefault();
+            document.execCommand(e.shiftKey && inList(el) ? 'insertLineBreak' : 'insertParagraph');
+          } else if (mod && e.shiftKey && !e.altKey && (e.code === 'Digit7' || e.code === 'Digit8')) {
+            e.preventDefault();
+            toggleList(el, e.code === 'Digit7' ? 'number' : 'bullet');
+          } else if (e.key === 'Tab' && !mod && !e.altKey) {
+            if (indentItem(el, e.shiftKey)) e.preventDefault();
+          } else if (e.key === 'Backspace' && !mod && !e.altKey) {
+            if (backspaceItem(el)) e.preventDefault();
+          }
+        }}
+      />
+    </>
   );
 }

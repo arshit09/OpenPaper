@@ -1,10 +1,11 @@
 import { FREEFORM_DISPLAY, isCanvas, isFreeform, laysOutChildren, positionedRect } from '../model/layout.ts';
 import { canHaveChildren, createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles } from '../model/ops.ts';
 import { isInInstance } from '../model/components.ts';
+import { carryLists, listAll, normalizeLists } from '../model/text-lists.ts';
 import { applyTextRuns } from '../model/text-runs.ts';
 import { isAncestorOf } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
-import type { LayoutGuide, LayoutMap, NodeRecord, TextRun } from '../model/types.ts';
+import type { LayoutGuide, LayoutMap, NodeRecord, TextList, TextListLine, TextRun } from '../model/types.ts';
 import { displayName } from '../model/labels.ts';
 import { stripInertStyles } from '../styles/normalize.ts';
 import { boxOf, type Placer } from './placement.ts';
@@ -43,17 +44,39 @@ export function renameLayer(tx: Transaction, id: string, name: string): string {
 
 export type TextContent = { text: string } | { runs: ReadonlyArray<Pick<TextRun, 'text'> & { styles?: Record<string, unknown> }> };
 
-/** Set a Text layer's text: plain, or styled runs (a single style left over moves onto the layer). */
-export function setText(tx: Transaction, id: string, content: TextContent): NodeRecord {
+function textLayer(tx: Transaction, id: string): NodeRecord {
   const node = nodeOf(tx, id);
   if (node.component !== 'Text') throw new OpError(`Node "${displayName(node)}" is a ${node.component}, not a Text node`);
+  return node;
+}
+
+function putLists(n: NodeRecord, lists: Array<TextListLine | null> | undefined): void {
+  if (lists) n.textLists = lists;
+  else delete n.textLists;
+}
+
+/**
+ * Set a Text layer's text: plain, or styled runs (a single style left over moves onto the layer). `lists` says which
+ * lines are list items, one entry per line; without it every line stays what it was.
+ */
+export function setText(tx: Transaction, id: string, content: TextContent, lists?: ReadonlyArray<TextListLine | null>): NodeRecord {
+  textLayer(tx, id);
   return tx.updateNode(id, (n) => {
     if ('runs' in content) applyTextRuns(n, content.runs);
     else {
       n.textValue = content.text;
       delete n.textRuns;
     }
+    putLists(n, lists ? normalizeLists(lists, n.textValue ?? '') : carryLists(n.textLists, n.textValue ?? ''));
   })!;
+}
+
+/** Turn all lines of Text layers into a list of one kind, or back into plain lines. */
+export function setTextList(tx: Transaction, ids: readonly string[], list: TextList | null): void {
+  for (const id of ids) {
+    textLayer(tx, id);
+    tx.updateNode(id, (n) => putLists(n, listAll(n, list)));
+  }
 }
 
 export function setLayerFlags(tx: Transaction, id: string, flags: { isVisible?: boolean; isLocked?: boolean }): void {

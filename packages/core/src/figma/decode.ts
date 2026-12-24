@@ -69,6 +69,8 @@ export interface FigmaTextData {
   characterStyleIDs?: number[];
   styleOverrideTable?: FigmaNode[];
   fontMetaData?: FigmaFontMeta[];
+  /** One entry per line; list items start at an indentation of 1. */
+  lines?: Array<{ lineType?: string; indentationLevel?: number }>;
 }
 
 /** A NodeChange (only the fields OpenPaper reads). */

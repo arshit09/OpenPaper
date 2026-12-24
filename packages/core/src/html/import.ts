@@ -6,7 +6,7 @@ import { findShader, type ShaderComponent, type ShaderProps } from '../shaders/r
 import { applyShaderPropsPatch, SHADER_DEFAULT_SIZE, shaderPresetProps } from '../shaders/props.ts';
 import { FREEFORM_DISPLAY } from '../model/layout.ts';
 import { inlineRunStyles, normalizeRuns } from '../model/text-runs.ts';
-import type { KeyframesRecord, TextRun } from '../model/types.ts';
+import type { KeyframesRecord, TextList, TextListLine, TextRun } from '../model/types.ts';
 import { animationNames, keyframesName, renameAnimationValue, renameSvgAnimations, svgAnimationNames } from '../animation/keyframes.ts';
 import {
   attr,
@@ -32,6 +32,7 @@ import { cleanSvgMarkup } from './svg.ts';
  *  - <img> becomes a Rectangle with an image fill; <svg> an SVG node
  *  - <x-paper-clone node-id="…"> deep-copies an existing node
  *  - <x-shader type="MeshGradient" …params> creates a shader layer (OpenPaper extension)
+ *  - <ul> / <ol> with markers and only text inside become one Text node with a list (OpenPaper extension)
  *  - paper-node="Component" makes a frame a component; copied components and instances say what they came from, so
  *    a paste into the same file gives an instance (OpenPaper extension)
  * OpenPaper extensions for motion:
@@ -51,6 +52,8 @@ export interface ImportedNode {
   textValue?: string;
   /** Mixed styles inside the text (see NodeRecord.textRuns). */
   textRuns?: TextRun[];
+  /** Lists inside the text (see NodeRecord.textLists). */
+  textLists?: Array<TextListLine | null>;
   svg?: string;
   /** Video / Lottie source, or the page an Embed shows. */
   src?: string;
@@ -269,6 +272,11 @@ function collapsePieces(pieces: Piece[]): Piece[] {
 
 /** Concatenate a flattened subtree; returns the text and its styled pieces (relative to `el`). */
 function flattenText(el: Element, ws: WhiteSpace): { text: string; pieces: Piece[] } {
+  const pieces = flattenNodes(el.children, ws, {});
+  return { text: pieces.map((p) => p.text).join(''), pieces };
+}
+
+function flattenNodes(nodes: readonly ChildNode[], ws: WhiteSpace, outer: StyleMap): Piece[] {
   const parts: Piece[] = [];
   const walk = (node: ChildNode, mode: WhiteSpace, styles: StyleMap) => {
     if (isText(node)) {
@@ -287,9 +295,160 @@ function flattenText(el: Element, ws: WhiteSpace): { text: string; pieces: Piece
     const inner = inlineRunStyles(tag, own, styles);
     for (const child of node.children) walk(child, next, inner);
   };
-  for (const child of el.children) walk(child, ws, {});
-  const pieces = preserves(ws) ? parts.filter((p) => p.text) : collapsePieces(parts);
-  return { text: pieces.map((p) => p.text).join(''), pieces };
+  for (const node of nodes) walk(node, ws, outer);
+  return preserves(ws) ? parts.filter((p) => p.text) : collapsePieces(parts);
+}
+
+const BULLETS = new Set(['disc', 'circle', 'square']);
+const NUMBERS = /^(decimal(-leading-zero)?|(lower|upper)-(alpha|latin|roman)|lower-greek)$/;
+
+/** The kind of list whose markers an element sets; null when it shows none, or some a text can't show. */
+function markerOf(own: StyleMap, fallback: TextList): TextList | null {
+  let type = fallback;
+  for (const word of (own.listStyleType ?? own.listStyle ?? '').split(/\s+/)) {
+    if (!word || word === 'inside' || word === 'outside') continue;
+    if (BULLETS.has(word)) type = 'bullet';
+    else if (NUMBERS.test(word)) type = 'number';
+    else return null;
+  }
+  return type;
+}
+
+/** The left padding of a list holds its markers; a text with a list has room for them already. */
+function dropMarkerIndent(own: StyleMap): void {
+  delete own.paddingLeft;
+  delete own.paddingInlineStart;
+  if (!own.padding) return;
+  const [top = '0', right = top, bottom = top] = own.padding.split(/\s+(?![^(]*\))/);
+  if ([top, right, bottom].every(isZero)) delete own.padding;
+  else own.padding = `${top} ${right} ${bottom} 0`;
+}
+
+const isZero = (v: string) => /^0+(\.0+)?(px|pt|em|rem|%)?$/.test(v);
+const MARGINS = ['margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft', 'marginBlock', 'marginInline'];
+const SHAPED = ['width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'opacity', 'transform', 'rotate', 'scale', 'translate', 'filter', 'float'];
+
+/** A block that is nothing but its text: a line of a text can stand in for it. */
+function isPlainBlock(own: StyleMap): boolean {
+  if (own.display && !/^(block|list-item)$/.test(own.display)) return false;
+  if (own.position && !/^(static|relative)$/.test(own.position)) return false;
+  if (SHAPED.some((k) => own[k] !== undefined && !/^(auto|none|100%)$/.test(own[k]!))) return false;
+  if (MARGINS.some((k) => own[k] !== undefined && !own[k]!.split(/\s+/).every(isZero))) return false;
+  return !hasBoxStyles(own);
+}
+
+interface ListText {
+  text: string;
+  pieces: Piece[];
+  lists: Array<TextListLine | null>;
+}
+
+/**
+ * The text of a list (or of a copied Text layer with lists in it), line by line. Null when it isn't only text with
+ * markers: those lists stay frames, which can hold and space out anything.
+ */
+function readListText(el: Element, own: StyleMap, ws: WhiteSpace): ListText | null {
+  const lines: Array<{ pieces: Piece[]; list: TextListLine | null }> = [];
+
+  /** Lines of inline content; false when it is more than text. */
+  const inline = (nodes: readonly ChildNode[], mode: WhiteSpace, styles: StyleMap, list: () => TextListLine | null): boolean => {
+    if (nodes.every((n) => isBlank(n) || !(isText(n) || isElement(n)))) return true;
+    if (!nodes.every((n) => isTextLike(n) || isBlank(n))) return false;
+    const pieces = flattenNodes(nodes, mode, styles);
+    const text = pieces.map((p) => p.text).join('');
+    // The end of a block swallows a break (collapsing has done it already).
+    const count = text.split('\n').length - (preserves(mode) && text.endsWith('\n') ? 1 : 0);
+    const found: Piece[][] = [[]];
+    for (const p of pieces) {
+      p.text.split('\n').forEach((part, i) => {
+        if (i) found.push([]);
+        if (part) found[found.length - 1]!.push({ text: part, styles: p.styles });
+      });
+    }
+    for (const parts of found.slice(0, count)) lines.push({ pieces: parts, list: list() });
+    return true;
+  };
+
+  /** What is in a list item, or in the text around the lists. */
+  const content = (box: Element, mode: WhiteSpace, styles: StyleMap, list: () => TextListLine | null, level: number): boolean => {
+    let run: ChildNode[] = [];
+    let nested = false;
+    const flush = () => {
+      const nodes = run;
+      run = [];
+      // More of an item after a list inside it: a text has no way to say that.
+      if (nested && level && !nodes.every(isBlank)) return false;
+      return inline(nodes, mode, styles, list);
+    };
+    for (const child of box.children) {
+      const tag = isElement(child) ? child.name.toLowerCase() : '';
+      if (!isElement(child) || !['p', 'div', 'ul', 'ol'].includes(tag)) {
+        run.push(child);
+        continue;
+      }
+      if (!flush()) return false;
+      const inner = inlineStyle(child);
+      if (tag === 'ul' || tag === 'ol') {
+        if (!items(child, inner, mode, styles, level)) return false;
+        nested = true;
+      } else {
+        if ((nested && level) || !isPlainBlock(inner)) return false;
+        const before = lines.length;
+        if (!inline(child.children, whiteSpaceOf(inner, tag, mode), inlineRunStyles(tag, inner, styles), list)) return false;
+        if (lines.length === before && box === el) lines.push({ pieces: [], list: list() });
+      }
+    }
+    return flush();
+  };
+
+  const items = (box: Element, inner: StyleMap, outerMode: WhiteSpace, outer: StyleMap, level: number): boolean => {
+    const tag = box.name.toLowerCase();
+    const type = markerOf(inner, tag === 'ol' ? 'number' : 'bullet');
+    if (!type) return false;
+    if (box !== el) {
+      dropMarkerIndent(inner);
+      if (!isPlainBlock(inner)) return false;
+    }
+    const mode = whiteSpaceOf(inner, tag, outerMode);
+    const styles = box === el ? outer : inlineRunStyles(tag, inner, outer);
+    for (const child of box.children) {
+      if (!isElement(child)) {
+        if (isBlank(child) || !isText(child)) continue;
+        return false;
+      }
+      const name = child.name.toLowerCase();
+      if (SKIPPED_TAGS.has(name)) continue;
+      const own = inlineStyle(child);
+      // Some editors put a list straight into another instead of into its item.
+      if (name === 'ul' || name === 'ol') {
+        if (!items(child, own, mode, styles, level + 1)) return false;
+        continue;
+      }
+      const marker = name === 'li' && isPlainBlock(own) ? markerOf(own, type) : null;
+      if (!marker) return false;
+      const start = lines.length;
+      const list = (): TextListLine => ({ type: marker, ...(level ? { level } : {}), ...(lines.length > start ? { continued: true } : {}) });
+      // A nested list right at the start still belongs to an item.
+      const first = child.children.find((c) => !isBlank(c));
+      if (first && isElement(first) && /^[uo]l$/i.test(first.name)) lines.push({ pieces: [], list: list() });
+      if (!content(child, whiteSpaceOf(own, name, mode), inlineRunStyles(name, own, styles), list, level + 1)) return false;
+      if (lines.length === start) lines.push({ pieces: [], list: list() });
+    }
+    return true;
+  };
+
+  const tag = el.name.toLowerCase();
+  if (tag === 'ul' || tag === 'ol') {
+    if ((own.display && own.display !== 'block') || !items(el, own, ws, {}, 0)) return null;
+  } else if (attr(el, 'data-paper-component') !== 'Text' || !content(el, ws, {}, () => null, 0)) return null;
+
+  if (!lines.some((l) => l.list) || !lines.some((l) => l.pieces.some((p) => p.text.trim()))) return null;
+  const pieces: Piece[] = [];
+  lines.forEach((line, i) => {
+    if (i) pieces.push({ text: '\n', styles: pieces[pieces.length - 1]?.styles ?? {} });
+    pieces.push(...line.pieces);
+  });
+  return { text: pieces.map((p) => p.text).join(''), pieces, lists: lines.map((l) => l.list) };
 }
 
 function labelFor(tag: string, component: ImportedComponent): { label: string; modified: boolean } {
@@ -836,7 +995,25 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
     if (b.absolute) foldAbsoluteMargins(own);
     if (component !== 'Frame') return;
 
-    if (!isSection && forced !== 'Component' && !node.copyOf && canFlatten(el, own)) {
+    const mayBeText = !isSection && forced !== 'Component' && !node.copyOf;
+    const listed = mayBeText ? readListText(el, own, nextCtx.whiteSpace) : null;
+    if (listed) {
+      if (attr(el, 'data-paper-component') !== 'Text') dropMarkerIndent(own);
+      const { text, pieces, lists } = listed;
+      let b1 = b;
+      if (hasBoxStyles(own)) {
+        b1 = textBuild(text, b, { inherited: nextInherited, whiteSpace: 'pre' });
+        attach(b1, b);
+      } else {
+        becomeText(b, text);
+        b.inheritedAtNode = { ...ctx.inherited };
+      }
+      if (/ {2}/.test(text)) b1.raw.whiteSpace ??= 'pre-wrap';
+      b1.pieces = pieces;
+      b1.node.textLists = lists;
+      return;
+    }
+    if (mayBeText && canFlatten(el, own)) {
       const { text, pieces } = flattenText(el, nextCtx.whiteSpace);
       const flatCtx: Ctx = { inherited: nextInherited, whiteSpace: 'pre' };
       if (text) {

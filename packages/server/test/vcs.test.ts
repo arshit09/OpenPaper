@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDocument, createSubtree, setLayoutGuides, Transaction, updatePage, type PaperDocument } from '@openpaper/core';
+import { createDocument, createSubtree, runCommand, setLayoutGuides, Transaction, updatePage, type EditorCommand, type PaperDocument } from '@openpaper/core';
 import { DocumentHub, type ActorRef } from '../src/hub.ts';
 import { resolvePaths } from '../src/paths.ts';
 import { FileStore } from '../src/storage.ts';
@@ -67,6 +67,32 @@ describe('design folder format', () => {
     // Counters are worked out from the ids: new ids never clash with existing ones.
     expect(back.counters.nodes).toBeGreaterThanOrEqual(doc.counters.nodes);
     expect(back.counters.pages).toBe(doc.counters.pages);
+  });
+
+  it('keeps sections, components, instances and lists', () => {
+    let doc = sampleDoc();
+    const rootId = doc.pages[doc.pageList[0]!.id]!.rootId;
+    const board = doc.nodes[rootId]!.children[0]!;
+    const title = doc.nodes[board]!.children[0]!;
+    const run = (cmd: EditorCommand): string[] => {
+      const tx = new Transaction(doc);
+      const { ids } = runCommand(tx, cmd, { userName: 'You' }) as { ids?: string[] };
+      doc = tx.commit().doc;
+      return ids ?? [];
+    };
+    run({ type: 'createComponent', nodeIds: [board] });
+    const [instance] = run({ type: 'insertInstance', componentId: board, parentId: rootId });
+    run({ type: 'setText', nodeId: title, text: 'One\nTwo', lists: [{ type: 'number' }, { type: 'bullet', level: 1 }] });
+    run({ type: 'updateStyles', updates: [{ nodeIds: [doc.nodes[instance!]!.children[0]!], styles: { color: '#ff0000' } }] });
+    run({ type: 'createNodes', parentId: rootId, nodes: [{ component: 'Frame', label: 'Section', isSection: true, styles: { left: '900px', top: '0px', width: '400px', height: '300px' } }] });
+
+    const files = designFiles(doc);
+    const back = parseDesign((p) => files.get(p), { updatedAt: doc.updatedAt });
+    expect(back).toEqual({ ...doc, counters: back.counters });
+    const copied = back.nodes[back.nodes[instance!]!.children[0]!]!;
+    expect(copied.instance).toEqual({ of: title, changed: ['styles.color'] });
+    expect(copied.textLists).toEqual([{ type: 'number' }, { type: 'bullet', level: 1 }]);
+    expect(Object.values(back.nodes).filter((n) => n.isSection)).toHaveLength(1);
   });
 
   it('keeps the ruler guides of a page and the layout guides of a frame', () => {

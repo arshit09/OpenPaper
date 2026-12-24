@@ -272,7 +272,8 @@ export function planLive(fileId: string, patch: Patch, actor: ActorInfo, kind: C
     }
     if (edits.length >= MAX_EDITS) continue;
     const text = n.component === 'Text' && old.textValue !== n.textValue;
-    const runs = old.textRuns !== n.textRuns && JSON.stringify(old.textRuns) !== JSON.stringify(n.textRuns);
+    const differs = (k: 'textRuns' | 'textLists') => old[k] !== n[k] && JSON.stringify(old[k]) !== JSON.stringify(n[k]);
+    const runs = differs('textRuns') || differs('textLists');
     const media = old.src !== n.src || old.svg !== n.svg;
     if (!text && !runs && !media && old.parentId === n.parentId && sameStyles(old.styles, n.styles)) continue;
     const el = elementFor(n.id);

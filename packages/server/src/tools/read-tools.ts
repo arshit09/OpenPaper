@@ -80,8 +80,8 @@ export const getNodeInfo = defineTool({
   annotations: { readOnlyHint: true },
   description: `Details about one node: size, visibility, lock state, parent, child ids, text (Text nodes), canvas position (worldX/worldY) and position inside its parent (x/y).
 - Nodes with an AI-generated image also report imageGeneration: status is "processing", "ready" or "error", and output is "raster" or "svg". Call again later to see whether generation is done.
-- Text with mixed styles (a bold word, a link) also reports textRuns: the text in order, each part with the inline styles that override the node's own.
-- Frames with layout guides (columns, rows, a grid) also report layoutGuides, and SVG layers report vector: the drawing's fill, stroke and strokeWidth. set_node_properties changes both.
+- Text with mixed styles (a bold word, a link) also reports textRuns: the text in order, each part with the inline styles that override the node's own. Text with lists reports textLists: one entry per line, null for a plain line.
+- Frames with layout guides (columns, rows, a grid) also report layoutGuides, and SVG layers report vector: the drawing's fill, stroke, strokeWidth and paths. set_node_properties changes the guides and paint, set_vector_paths the points.
 - Positions are null when they depend on layout that has not been measured.`,
   input: z.object({ nodeId: z.string().describe('Id of the node to inspect.') }),
   async run(call) {

@@ -6,6 +6,8 @@ import {
   AlignJustify,
   ALargeSmall,
   Gauge,
+  List,
+  ListOrdered,
   Repeat,
   RotateCcw,
   ArrowDown,
@@ -26,6 +28,7 @@ import {
   animationNames,
   displayName,
   FREEFORM_DISPLAY,
+  listKind,
   parentKindOf,
   parseInlineStyle,
   renameAnimationValue,
@@ -33,6 +36,7 @@ import {
   type NodeRecord,
   type PaperDocument,
   type StyleInput,
+  type TextList,
 } from '@openpaper/core';
 import { replayAnimations, useEditor } from '../../state/store.ts';
 import { layoutBox } from '../canvas/geometry.ts';
@@ -42,6 +46,7 @@ import { ColorSwatch } from '../../ui/ColorSwatch.tsx';
 import { bindingLabel } from '../hotkeys.ts';
 import { MAC } from '../shortcuts.ts';
 import { Select } from '../../ui/Select.tsx';
+import { toggleTextList } from '../actions.ts';
 import { componentKind } from '../component-actions.ts';
 import { ComponentSection } from './ComponentSection.tsx';
 import { ArrangeRow, CombineRow, FramePresets, LayoutGuidesSection, PresetSelect, ScaleSection, VectorSection } from './DesignSections.tsx';
@@ -51,6 +56,12 @@ import { apply, ColorField, common, Section, Segmented, StyleField, toHex } from
 export function fullName(node: NodeRecord): string {
   const text = node.component === 'Text' && !node.labelIsModified ? node.textValue?.replace(/\s+/g, ' ').trim() : '';
   return text || displayName(node);
+}
+
+/** The kind of list the selected texts are, when they are all the same. */
+function listOf(nodes: NodeRecord[]): TextList | null {
+  const kinds = new Set(nodes.filter((n) => n.component === 'Text').map(listKind));
+  return kinds.size === 1 ? [...kinds][0]! : null;
 }
 
 function kindName(doc: PaperDocument, node: NodeRecord): string {
@@ -459,6 +470,16 @@ export function Inspector() {
               ]}
               onChange={(v) => apply(nodes, { textAlign: v === 'left' ? null : v })}
             />
+            <Segmented
+              value={listOf(nodes)}
+              options={[
+                { id: 'bullet', icon: <List size={13} />, label: 'Bulleted list' },
+                { id: 'number', icon: <ListOrdered size={13} />, label: 'Numbered list' },
+              ]}
+              onChange={toggleTextList}
+            />
+          </div>
+          <div className="op-row">
             <Select value={common(nodes, 'textTransform') ?? ''} options={TEXT_TRANSFORMS} onChange={(v) => apply(nodes, { textTransform: v || null })} />
           </div>
         </Section>

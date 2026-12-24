@@ -24,6 +24,17 @@ export interface TextRun {
   styles?: StyleMap;
 }
 
+export type TextList = 'bullet' | 'number';
+
+/** A line of a Text node that is an item of a list. */
+export interface TextListLine {
+  type: TextList;
+  /** How deep the item is (0 = outermost, left out). */
+  level?: number;
+  /** Goes on with the item above, without a marker of its own. */
+  continued?: true;
+}
+
 export interface NodeRecord {
   id: string;
   component: ComponentType;
@@ -41,6 +52,8 @@ export interface NodeRecord {
   textValue?: string;
   /** Mixed styles inside one Text node (OpenPaper extension). Run texts join to exactly `textValue`. Absent = one style. */
   textRuns?: TextRun[];
+  /** Lists inside one Text node (OpenPaper extension): one entry per line of `textValue`, null for a plain line. Absent = no lists. */
+  textLists?: Array<TextListLine | null>;
   /** Image / Video / Lottie source URL (https:, data:, asset:, paper-asset:, paper-gen:); a web page for Embed layers. */
   src?: string;
   /** Raw SVG markup (the full <svg> element) for SVG nodes. */

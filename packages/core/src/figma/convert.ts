@@ -8,6 +8,9 @@ import type {
   FigmaPaint,
   FigmaPath,
 } from './decode.ts';
+import { blocksOf, normalizeLists, textLines } from '../model/text-lists.ts';
+import type { TextListLine } from '../model/types.ts';
+import { blocksHtml } from '../render/to-html.ts';
 import { FIGMA_IMAGE_SCHEME } from '../routes.ts';
 
 /**
@@ -440,6 +443,17 @@ function textRuns(n: FigmaNode): TextRun[] {
   return runs;
 }
 
+/** The lines of a text that are list items. */
+function textLists(n: FigmaNode): Array<TextListLine | null> | undefined {
+  const lines = n.textData?.lines ?? [];
+  const items = lines.filter((l) => l.lineType === 'UNORDERED_LIST' || l.lineType === 'ORDERED_LIST');
+  const base = Math.min(...items.map((l) => l.indentationLevel ?? 0));
+  return normalizeLists(
+    lines.map((l) => (items.includes(l) ? { type: l.lineType === 'ORDERED_LIST' ? 'number' : 'bullet', level: (l.indentationLevel ?? 0) - base } : null)),
+    n.textData?.characters ?? ''
+  );
+}
+
 /** The node's style with a run's overrides applied. */
 function runStyles(n: FigmaNode, run: TextRun): Record<string, string> {
   const s: Record<string, string> = {};
@@ -568,14 +582,20 @@ function emit(raw: FigmaNode, ctx: Ctx, scope: Scope, parent: ParentLayout, dept
     strokeAndEffects({ ...n, strokePaints: [] }, s, ctx);
     const runs = textRuns(n);
     const chars = n.textData?.characters ?? '';
+    const diffOf = (run: TextRun): Record<string, string> => {
+      if (!run.override) return {};
+      return Object.fromEntries(Object.entries(runStyles(n, run)).filter(([k, v]) => s[k] !== v));
+    };
+    const lists = textLists(n);
+    if (lists) {
+      const lines = textLines(chars, runs.map((run) => ({ text: run.text, styles: diffOf(run) })));
+      return `${indent}<div${name}${hidden} data-paper-component="Text" style="${escAttr(toCss(s))}">${blocksHtml(blocksOf(lines, lists))}</div>`;
+    }
     if (runs.length > 1) {
       // Mixed styles stay one text layer: each override is a span (imported as a text run).
       const inner = runs
         .map((run) => {
-          if (!run.override) return esc(run.text);
-          const rs = runStyles(n, run);
-          const diff: Record<string, string> = {};
-          for (const [k, v] of Object.entries(rs)) if (s[k] !== v) diff[k] = v;
+          const diff = diffOf(run);
           return Object.keys(diff).length ? `<span style="${escAttr(toCss(diff))}">${esc(run.text)}</span>` : esc(run.text);
         })
         .join('');

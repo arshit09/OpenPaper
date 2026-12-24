@@ -11,6 +11,7 @@ export * from './load.ts';
 export * from './model/ops.ts';
 export * from './model/components.ts';
 export * from './model/text-runs.ts';
+export * from './model/text-lists.ts';
 export * from './model/labels.ts';
 export * from './model/layout.ts';
 export * from './routes.ts';

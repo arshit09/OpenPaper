@@ -5,7 +5,8 @@ import { isFreeform } from '../model/layout.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
 import { computedStyles } from '../query/info.ts';
-import { runsHtml } from '../render/to-html.ts';
+import { textBlocks } from '../model/text-lists.ts';
+import { blocksHtml, runsHtml } from '../render/to-html.ts';
 import { styleMapToCss } from '../styles/css.ts';
 import { shaderDef, type ShaderProps } from '../shaders/registry.ts';
 import { formatKeyframes, keyframesUsedBy } from '../animation/keyframes.ts';
@@ -48,7 +49,7 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
     }
     if (!node.isVisible) styles.display = 'none';
     // Text renders pre-wrap: say so when the text needs it, so line breaks survive a paste.
-    if (node.component === 'Text' && !styles.whiteSpace && /\n| {2}/.test(node.textValue ?? '')) styles.whiteSpace = 'pre-wrap';
+    if (node.component === 'Text' && !styles.whiteSpace && (node.textLists ? / {2}/ : /\n| {2}/).test(node.textValue ?? '')) styles.whiteSpace = 'pre-wrap';
     const css = styleMapToCss(styles);
     let link = '';
     if (opts.fileId && !steps) {
@@ -74,6 +75,8 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
       return indent + markup.replace(/^<svg\b/i, `<svg${name}${style}`);
     }
     if (node.component === 'Text') {
+      const blocks = textBlocks(node);
+      if (blocks) return `${indent}<div${name} data-paper-component="Text"${style}>${blocksHtml(blocks)}</div>`;
       if (node.textRuns?.length && node.textValue) {
         // Marked as one text layer so a lone styled span still re-imports as a single node.
         return `${indent}<div${name} data-paper-component="Text"${style}>${runsHtml(node.textRuns.map((r) => ({ text: r.text, style: r.styles ?? {} })))}</div>`;

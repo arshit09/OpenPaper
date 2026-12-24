@@ -7,6 +7,7 @@ import type { Transaction } from './transaction.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { applyShaderPropsPatch } from '../shaders/props.ts';
 import type { ShaderProps } from '../shaders/registry.ts';
+import { cloneLists } from './text-lists.ts';
 import { cloneRuns } from './text-runs.ts';
 import type { ComponentType, NodeRecord } from './types.ts';
 
@@ -203,6 +204,7 @@ export function duplicateSubtree(
       styles: { ...src.styles },
       ...(src.attrs ? { attrs: { ...src.attrs } } : {}),
       ...(src.textRuns ? { textRuns: cloneRuns(src.textRuns) } : {}),
+      ...(src.textLists ? { textLists: cloneLists(src.textLists) } : {}),
       ...(src.props ? { props: structuredClone(src.props) } : {}),
       ...(src.layoutGuides ? { layoutGuides: structuredClone(src.layoutGuides) } : {}),
     };

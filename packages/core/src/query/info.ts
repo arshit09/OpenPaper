@@ -247,6 +247,8 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
   if (node.isComponent) out.instanceIds = instancesOf(reader, node.id).slice(0, LIMITS.children).map((n) => n.id);
   // OpenPaper extension: mixed styles inside the text (set them with set_text_content runs).
   if (node.component === 'Text' && node.textRuns?.length) out.textRuns = node.textRuns;
+  // One entry per line of the text (set them with set_text_content list).
+  if (node.component === 'Text' && node.textLists) out.textLists = node.textLists;
   if (childIds.length > LIMITS.children) {
     out.truncated = true;
     out.truncatedMessage = `Showing first ${LIMITS.children} of ${childIds.length} child IDs`;

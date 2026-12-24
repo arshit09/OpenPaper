@@ -35,7 +35,9 @@ message Paint { PaintType type = 1; Color color = 2; float opacity = 3; bool vis
 message Effect { EffectType type = 1; Color color = 2; Vector offset = 3; float radius = 4; float spread = 5; bool visible = 6; }
 message Path { WindingRule windingRule = 1; uint commandsBlob = 2; uint styleID = 3; }
 message GUIDPath { GUID[] guids = 1; }
-message TextData { string characters = 1; uint[] characterStyleIDs = 2; NodeChange[] styleOverrideTable = 3; }
+enum LineType { PLAIN = 0; ORDERED_LIST = 1; UNORDERED_LIST = 2; }
+message TextLineData { LineType lineType = 1; int indentationLevel = 2; }
+message TextData { string characters = 1; uint[] characterStyleIDs = 2; NodeChange[] styleOverrideTable = 3; TextLineData[] lines = 4; }
 message SymbolData { GUID symbolID = 1; NodeChange[] symbolOverrides = 2; }
 message NodeChange {
   GUID guid = 1; ParentIndex parentIndex = 2; NodeType type = 3; string name = 4; bool visible = 5; float opacity = 6;
@@ -308,5 +310,38 @@ describe('Figma clipboard paste', () => {
     expect(text.component).toBe('Text');
     expect(text.textValue).toBe('Hello world');
     expect(text.textRuns).toEqual([{ text: 'Hello ' }, { text: 'world', styles: { fontWeight: '700' } }]);
+  });
+
+  it('keeps lists in a text', () => {
+    const { roots } = convert(
+      page([
+        {
+          guid: g(61),
+          parentIndex: child(g(1, 0), '!'),
+          type: 'TEXT',
+          name: 'Steps',
+          size: { x: 200, y: 80 },
+          transform: I,
+          fontSize: 16,
+          fontName: { family: 'Inter', style: 'Regular', postscript: '' },
+          textData: {
+            characters: 'Steps\nOne\nTwo\nThree',
+            characterStyleIDs: [0, 0, 0, 0, 0, 0, 1, 1, 1],
+            styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold', postscript: '' } }],
+            lines: [
+              { lineType: 'PLAIN', indentationLevel: 0 },
+              { lineType: 'ORDERED_LIST', indentationLevel: 1 },
+              { lineType: 'UNORDERED_LIST', indentationLevel: 2 },
+              { lineType: 'ORDERED_LIST', indentationLevel: 1 },
+            ],
+          },
+        },
+      ])
+    );
+    const text = find(roots, 'Steps')!;
+    expect(text.component).toBe('Text');
+    expect(text.textValue).toBe('Steps\nOne\nTwo\nThree');
+    expect(text.textLists).toEqual([null, { type: 'number' }, { type: 'bullet', level: 1 }, { type: 'number' }]);
+    expect(text.textRuns?.find((r) => r.styles)?.text.trim()).toBe('One');
   });
 });

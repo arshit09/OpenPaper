@@ -219,6 +219,26 @@ describe('OpenPaper MCP server', () => {
     await call('delete_nodes', { fileId, nodeIds: [id] });
   });
 
+  it('writes and edits lists', async () => {
+    const written = body(await call('write_html', { fileId, targetNodeId: '2-0', mode: 'insert-children', html: '<ul style="font-size: 16px; line-height: 26px"><li>Works offline</li><li>Your files<ol><li>No account</li></ol></li></ul>' }));
+    const id = written.createdNodes[0].id;
+    const read = async () => body(await call('get_node_info', { fileId, nodeId: id }));
+    const info = await read();
+    expect(info.component).toBe('Text');
+    expect(info.textContent).toBe('Works offline\nYour files\nNo account');
+    expect(info.textLists).toEqual([{ type: 'bullet' }, { type: 'bullet' }, { type: 'number', level: 1 }]);
+    const set = async (update: Record<string, unknown>) => body(await call('set_text_content', { fileId, updates: [{ nodeId: id, ...update }] }));
+    expect((await set({ textContent: 'a\nb\nc' })).updates[0].textLists).toEqual(info.textLists);
+    expect((await set({ list: 'number' })).updates[0]).toEqual({ nodeId: id, textContent: 'a\nb\nc', textLists: [{ type: 'number' }, { type: 'number' }, { type: 'number', level: 1 }] });
+    expect((await set({ textContent: 'Intro\na', textLists: [null, { type: 'bullet' }] })).updates[0].textLists).toEqual([null, { type: 'bullet' }]);
+    expect(body(await call('get_jsx', { fileId, nodeId: id }))).toMatch(/<div>Intro<\/div>\s*<ul className="[^"]*list-disc[^"]*">\s*<li>a<\/li>/);
+    expect((await set({ textLists: [null] })).errors[0].error).toBe('textLists has 1 entries, but the text has 2 line(s)');
+    expect((await set({ list: 'none' })).updates[0]).toEqual({ nodeId: id, textContent: 'Intro\na' });
+    await call('undo', { fileId });
+    expect((await read()).textLists).toEqual([null, { type: 'bullet' }]);
+    await call('delete_nodes', { fileId, nodeIds: [id] });
+  });
+
   it('manages pages', async () => {
     const page = body(await call('create_page', { fileId, name: 'Mobile', icon: 'design' }));
     expect(page).toEqual({ pageId: 'p-2-0', name: 'Mobile', icon: 'design' });

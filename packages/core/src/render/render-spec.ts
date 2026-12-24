@@ -1,4 +1,5 @@
 import { cssUrls, type StyleMap } from '../styles/css.ts';
+import { textBlocks, type TextBlock, type TextPart } from '../model/text-lists.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
 import { FREEFORM_DISPLAY, parentKindOf, type ParentKind } from '../model/layout.ts';
@@ -85,7 +86,9 @@ export interface RenderSpec {
   /** Text content (Text nodes). */
   text?: string;
   /** Rich text: inline spans inside the one text element (an empty style = the node's own). */
-  runs?: Array<{ text: string; style: StyleMap }>;
+  runs?: TextPart[];
+  /** Text with lists: plain lines and lists, instead of `text` / `runs`. */
+  blocks?: TextBlock[];
   /** Raw SVG markup (SVG nodes), with the root <svg> tag included. */
   svg?: string;
   /** Shader layers: the @paper-design/shaders-react component name. */
@@ -113,6 +116,8 @@ export function renderSpec(node: NodeRecord, parentKind: ParentKind, ctx: Render
   switch (node.component) {
     case 'Text': {
       const text = node.textValue ? node.textValue : EMPTY_TEXT;
+      const blocks = textBlocks(node);
+      if (blocks) return { kind: 'text', tag: 'div', style, text, blocks, attrs };
       if (!node.textRuns?.length || !node.textValue) return { kind: 'text', tag: 'div', style, text, attrs };
       const runs = node.textRuns.map((r) => ({ text: r.text, style: { ...r.styles } }));
       return { kind: 'text', tag: 'div', style, text, runs, attrs };

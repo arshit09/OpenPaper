@@ -1,6 +1,6 @@
 import { createComponent, detach, insertInstance, resetInstance, swapInstance } from '../editing/components.ts';
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
-import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
+import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, setTextList, ungroupLayers } from '../editing/layers.ts';
 import { scaleLayer } from '../editing/scale.ts';
 import { createSection, settleInSection } from '../editing/sections.ts';
 import { combineShapes, editVector, flattenLayers } from '../editing/shapes.ts';
@@ -105,7 +105,7 @@ const COMMANDS: Specs = {
   setText: {
     label: 'Edit text',
     run(tx, cmd) {
-      setText(tx, cmd.nodeId, cmd.runs?.length ? { runs: cmd.runs } : { text: cmd.text });
+      setText(tx, cmd.nodeId, cmd.runs?.length ? { runs: cmd.runs } : { text: cmd.text }, cmd.lists);
       return {};
     },
   },
@@ -113,6 +113,13 @@ const COMMANDS: Specs = {
     label: 'Replace text',
     run(tx, cmd) {
       for (const i of cmd.items) setText(tx, i.nodeId, i.runs?.length ? { runs: i.runs } : { text: i.text });
+      return {};
+    },
+  },
+  setTextList: {
+    label: 'Change list',
+    run(tx, cmd) {
+      setTextList(tx, cmd.nodeIds, cmd.list);
       return {};
     },
   },

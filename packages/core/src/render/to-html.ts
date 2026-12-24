@@ -1,4 +1,5 @@
 import { scopeSvgIds } from '../html/svg.ts';
+import { listStyle, type TextBlock, type TextPart } from '../model/text-lists.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
 import { styleMapToCss, type StyleMap } from '../styles/css.ts';
@@ -41,11 +42,30 @@ function decorateSvgRoot(markup: string, id: string, style: StyleMap): string {
 }
 
 /** Rich text runs as inline spans (unstyled runs stay plain text). */
-export function runsHtml(runs: ReadonlyArray<{ text: string; style: StyleMap }>): string {
+export function runsHtml(runs: readonly TextPart[]): string {
   return runs
     .map((r) => {
       const css = styleMapToCss(r.style);
       return css ? `<span style="${escapeAttr(css)}">${escapeHtml(r.text)}</span>` : escapeHtml(r.text);
+    })
+    .join('');
+}
+
+/** Lines of a text; an empty one keeps its height. */
+function linesHtml(lines: ReadonlyArray<readonly TextPart[]>): string {
+  const last = lines.length - 1;
+  // A break ends a line, so an empty last line needs one of its own.
+  return lines.map((parts, i) => runsHtml(parts) + (i < last || !parts.length ? '<br>' : '')).join('');
+}
+
+/** Text with lists as <div> lines and <ul> / <ol>. No spaces in between: a text keeps those. */
+export function blocksHtml(blocks: readonly TextBlock[]): string {
+  return blocks
+    .map((b) => {
+      if (b.kind === 'line') return `<div>${linesHtml([b.parts])}</div>`;
+      const tag = b.type === 'number' ? 'ol' : 'ul';
+      const items = b.items.map((item) => `<li>${linesHtml(item.lines)}${blocksHtml(item.lists)}</li>`).join('');
+      return `<${tag} style="${escapeAttr(styleMapToCss(listStyle(b.type, b.level)))}">${items}</${tag}>`;
     })
     .join('');
 }
@@ -58,7 +78,10 @@ export function renderNodeHtml(reader: DocReader, node: NodeRecord, ctx: RenderC
   if (spec.kind === 'svg') return decorateSvgRoot(scopeSvgIds(spec.svg!, `_${node.id}_`), node.id, spec.style);
   const css = styleMapToCss(spec.style);
   const styleAttr = css ? ` style="${escapeAttr(css)}"` : '';
-  if (spec.kind === 'text') return `<div data-op-id="${id}"${styleAttr}>${spec.runs ? runsHtml(spec.runs) : escapeHtml(spec.text ?? '')}</div>`;
+  if (spec.kind === 'text') {
+    const inner = spec.blocks ? blocksHtml(spec.blocks) : spec.runs ? runsHtml(spec.runs) : escapeHtml(spec.text ?? '');
+    return `<div data-op-id="${id}"${styleAttr}>${inner}</div>`;
+  }
   if (spec.kind === 'shader') {
     // Mounted by the shader runtime script (SHADER_RUNTIME_PATH) at the stored frame.
     const props = shaderRenderProps(shaderDef(node.component)!, node.props, { tokens: reader.getTokens(), resolveUrl: (u) => ctx.resolveUrl(u) });

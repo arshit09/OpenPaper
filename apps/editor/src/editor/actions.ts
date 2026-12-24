@@ -1,5 +1,5 @@
 /** Editor operations behind keyboard shortcuts. Every document change is an editor command. */
-import { displayName, FREEFORM_DISPLAY, isCanvas, isInInstance, parentKindOf, pxValue, readerOf, SECTION_PADDING, type NodeRecord, type StyleInput } from '@openpaper/core';
+import { displayName, FREEFORM_DISPLAY, isCanvas, isInInstance, listKind, parentKindOf, pxValue, readerOf, SECTION_PADDING, type NodeRecord, type StyleInput, type TextList } from '@openpaper/core';
 import { camera, getState, isReadOnly, setCamera, setState, showPage } from '../state/store.ts';
 import { client, command, refuseReadOnly } from '../sync/session.ts';
 import { askText } from '../ui/AskDialog.tsx';
@@ -718,6 +718,14 @@ export function toggleDecoration(line: 'underline' | 'line-through') {
 export function alignText(value: 'left' | 'center' | 'right' | 'justify') {
   const nodes = textTargets();
   if (nodes.length) updateStyles([{ nodeIds: nodes.map((n) => n.id), styles: { textAlign: value } }]);
+}
+
+/** Ctrl+Shift+8 / Ctrl+Shift+7: every line of the text becomes an item, or plain again. */
+export function toggleTextList(type: TextList) {
+  const nodes = textTargets();
+  if (!nodes.length) return;
+  const list = nodes.every((n) => listKind(n) === type) ? null : type;
+  void command({ type: 'setTextList', nodeIds: nodes.map((n) => n.id), list });
 }
 
 // ---- styles clipboard ----------------------------------------------------------

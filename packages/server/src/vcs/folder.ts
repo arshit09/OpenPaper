@@ -87,6 +87,7 @@ const NODE_KEYS = [
   'isLocked',
   'textValue',
   'textRuns',
+  'textLists',
   'src',
   'svg',
   'html',

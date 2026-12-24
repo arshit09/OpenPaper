@@ -162,6 +162,12 @@ A text element is one paragraph that wraps as a whole. To style part of it — a
 - Spans can change color, font family, size, weight, style, letter-spacing, text decoration, text-transform and background color. Line height, alignment and width belong to the paragraph.
 - get_node_info lists the styled parts as textRuns. set_text_content with runs rewrites them; plain textContent removes them. update_styles on the node changes the paragraph and leaves the parts' overrides alone.
 
+### Lists
+A bulleted or numbered list of text is one text element: write a real <ul> or <ol> with <li> items and it becomes one text layer with markers, which the user can go on typing in:
+\`<ul style="font-size: 16px; line-height: 26px; color: #333"><li>Works offline</li><li>Your files stay yours<ul><li>No account</li></ul></li></ul>\`
+- Items hold text and lists only, and line up by line height. A list with display: flex or list-style: none, or whose items have padding, margins, icons or a background, becomes ordinary frames without markers: use that for menus, cards and rows.
+- set_text_content changes the items (a line each) and, with list or textLists, which lines are items and how deep.
+
 ## Importing from Figma
 
 Call \`get_guide({ topic: "figma-import" })\` for the step-by-step workflow.

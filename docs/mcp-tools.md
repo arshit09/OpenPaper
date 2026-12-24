@@ -186,8 +186,8 @@ _File-scoped · readOnly_ · `openpaper get-node-info`
 
 Details about one node: size, visibility, lock state, parent, child ids, text (Text nodes), canvas position (worldX/worldY) and position inside its parent (x/y).
 - Nodes with an AI-generated image also report imageGeneration: status is "processing", "ready" or "error", and output is "raster" or "svg". Call again later to see whether generation is done.
-- Text with mixed styles (a bold word, a link) also reports textRuns: the text in order, each part with the inline styles that override the node's own.
-- Frames with layout guides (columns, rows, a grid) also report layoutGuides, and SVG layers report vector: the drawing's fill, stroke and strokeWidth. set_node_properties changes both.
+- Text with mixed styles (a bold word, a link) also reports textRuns: the text in order, each part with the inline styles that override the node's own. Text with lists reports textLists: one entry per line, null for a plain line.
+- Frames with layout guides (columns, rows, a grid) also report layoutGuides, and SVG layers report vector: the drawing's fill, stroke, strokeWidth and paths. set_node_properties changes the guides and paint, set_vector_paths the points.
 - Positions are null when they depend on layout that has not been measured.
 
 | Parameter | Type | Required | Description |
@@ -463,10 +463,12 @@ _File-scoped · destructive_ · `openpaper set-text-content`
 Change the text of one or more Text nodes (component type "Text" only). Use it instead of write_html replace when only the copy changes. Supports batches.
 - textContent sets plain text: any mixed styles in the node are removed.
 - runs (OpenPaper extension) sets text with mixed styles in one call: the parts in order, each with optional inline styles that override the node's, e.g. [{ "text": "Made with " }, { "text": "love", "styles": { "color": "#FF3E3E", "fontWeight": "700" } }]. Runs can set color, fontFamily, fontSize, fontWeight, fontStyle, letterSpacing, textDecoration (and its longhands), textUnderlineOffset, textTransform and backgroundColor.
+- list (OpenPaper extension) turns every line into an item of a bulleted ("bullet") or numbered ("number") list, or back into plain lines ("none"). Give it alone to keep the text. Never type "•" or "1." yourself.
+- textLists does the same line by line, for nested lists or lists between paragraphs: one entry per line, null for a plain line, e.g. [null, { "type": "bullet" }, { "type": "bullet", "level": 1 }]. Without list and textLists every line stays what it was.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
-| `updates` | { nodeId: string, textContent?: string, runs?: { text: string, styles?: Record<string, string \| number> }[] }[] | yes | One entry per text node. |
+| `updates` | { nodeId: string, textContent?: string, runs?: { text: string, styles?: Record<string, string \| number> }[], list?: "bullet" \| "number" \| "none", textLists?: { type: "bullet" \| "number", level?: integer, continued?: boolean } \| null[] }[] | yes | One entry per text node. |
 | `fileId` | string | yes | The file to operate on. |
 
 ## `update_shader`
