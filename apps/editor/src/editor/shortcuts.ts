@@ -34,7 +34,7 @@ export interface Shortcut {
   show?: string[];
   /** What each of `keys` does, for the ones that do different things (quick actions lists them apart). */
   each?: string[];
-  /** Mouse gestures, shown in the help only; the canvas handles them. */
+  /** Mouse gestures and keys of the text editor: shown in the help only, handled where they happen. */
   gestures?: string[];
   /** Spring-loaded: active while the key is held. */
   hold?: boolean;
@@ -439,6 +439,9 @@ export const SHORTCUTS: Shortcut[] = [
   { id: 'text-justify', group: 'Text', label: 'Justify text', keys: ['Mod+Alt+J'], when: hasSelection, run: () => act.alignText('justify') },
   { id: 'bulleted-list', group: 'Text', label: 'Bulleted list', keys: ['Mod+Shift+8'], when: hasSelection, run: () => act.toggleTextList('bullet') },
   { id: 'numbered-list', group: 'Text', label: 'Numbered list', keys: ['Mod+Shift+7'], when: hasSelection, run: () => act.toggleTextList('number') },
+  { id: 'list-start', group: 'Text', label: 'Start a list, at the beginning of a line', gestures: ['- Space', '1. Space'] },
+  { id: 'list-level', group: 'Text', label: 'List item one level deeper / back', gestures: ['Tab', 'Shift+Tab'] },
+  { id: 'list-line', group: 'Text', label: 'New line in the same list item', gestures: ['Shift+Enter'] },
   { id: 'font-size', group: 'Text', label: 'Font size − / +', keys: ['Mod+Shift+,', 'Mod+Shift+.'], each: ['Smaller text', 'Bigger text'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontSize', up(e)) },
   { id: 'font-weight', group: 'Text', label: 'Font weight − / +', keys: ['Mod+Alt+,', 'Mod+Alt+.'], each: ['Lighter font weight', 'Bolder font weight'], repeat: true, when: hasSelection, run: (e) => act.textStep('fontWeight', up(e)) },
   { id: 'line-height', group: 'Text', label: 'Line height − / +', keys: ['Alt+Shift+,', 'Alt+Shift+.'], each: ['Less line height', 'More line height'], repeat: true, when: hasSelection, run: (e) => act.textStep('lineHeight', up(e)) },

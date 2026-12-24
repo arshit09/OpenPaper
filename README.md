@@ -19,7 +19,10 @@ It speaks the same MCP tool set as [Paper](https://paper.design) — the same na
 
 **Canvas**
 - Infinite canvas with pan/zoom; artboards are real DOM rendered with the exact CSS you'll ship
-- Tools: Move, Scale, Hand, Frame (artboards & frames, with sizes for phones, desktops, print and social), Rectangle, Ellipse, Line, Arrow, Polygon, Star, Text, Pencil (freehand → SVG), Pen (curves), Image, Comment
+- Tools: Move, Scale, Hand, Frame (artboards & frames, with sizes for phones, desktops, print and social), Rectangle, Ellipse, Line, Arrow, Polygon, Star, Text, Pencil (freehand → SVG), Pen (curves), Image, Comment, and sections that keep artboards together
+- **Components**: make one of any frame, drop copies in from the Components panel, and every copy follows it. What you change in a copy stays; swap it, reset it or detach it
+- Combine shapes (union, subtract, intersect, exclude, flatten) and edit the points and curves of any vector
+- Bulleted and numbered lists in text, as real `<ul>` and `<ol>`
 - Selection that respects depth (click / ⌘-click deep select / double-click to drill in), marquee, resize, rotate and corner radius handles for one layer or several, drag to move, reorder flex children or drop into another frame
 - Snapping to other layers, equal gaps and guides; rulers, layout guides (columns, rows, grids), pixel grid and an outline view
 - Quick actions (`Ctrl+P`), right-click menus, find and replace, batch rename, select matching or similar layers, tidy up, repeat in a grid, masks, focus mode
@@ -205,7 +208,9 @@ Edit the site you're actually building, not a mock-up of it. On the home screen,
 | Export | `export`, `export_combined_pdf` |
 | OpenPaper extensions | `update_shader` (shader layers; create them with `<x-shader>` in `write_html`), `get_keyframes`, `set_keyframes` (CSS animations) |
 | | Design systems: `get_design_system`, `set_design_system`, `apply_design_tokens` |
-| | Pages and layers: `duplicate_page`, `delete_pages`, `group_nodes`, `ungroup_nodes`, `set_node_properties` (hide, lock, video and Lottie playback) |
+| | Pages and layers: `duplicate_page`, `delete_pages`, `create_section`, `group_nodes`, `ungroup_nodes`, `set_node_properties` (hide, lock, video and Lottie playback) |
+| | Components: `create_component`, `create_instances`, `update_instances` |
+| | Vectors: `combine_shapes`, `set_vector_paths` |
 | | Comments and undo: `create_comment_thread`, `reply_to_comment_thread`, `undo`, `redo` (an agent's own changes only) |
 | | Versions (Git): `get_version_history`, `start_version_control`, `save_version`, `sync_versions`, `switch_branch`, `restore_version`, `stop_version_control`, `open_design_folder` |
 | | Live sites: `list_live_sites`, `add_live_site`, `update_live_site`, `remove_live_site` |
@@ -289,8 +294,10 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Action | Keys |
 |---|---|
 | Move / Hand / Frame / Rectangle / Ellipse / Text / Pencil / Comment | `V` / `H` / `F` or `A` / `R` / `O` / `T` / `P` / `C` or `Y` |
-| Scale (a layer with everything in it) / line / arrow | `K` / `L` / `Shift+L` |
+| Scale (a layer with everything in it) / line / arrow / section | `K` / `L` / `Shift+L` / `Shift+S` |
 | Pen: click for corners, drag for curves; finish the path, take back a point | `Shift+P`; `Enter`, `Backspace` |
+| Edit the points of a vector; finish | double-click it, or `Enter`; `Esc` |
+| Points: add one / corner to curve and back / pull out handles / delete | click the line / double-click a point / `Alt`+drag it / `Delete` |
 | Shaders / pick a color (fills the selection, or copies it) | `S` / `I` |
 | Place image | `Ctrl+Shift+K` |
 | Pan | hold `Space` and drag, or middle-drag |
@@ -313,7 +320,7 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Focus on the selection (hides everything else) | `Alt+F` |
 | Measure distances: select, then hover another layer | hold `Alt` |
 | Show / hide UI; collapse / expand panels | `.` or `Ctrl+\`; `Shift+\` or `Shift+.` |
-| Layers / Tokens panel; Design / Code / Comments panel | `Alt+1` / `Alt+2`; `Alt+8` / `Alt+9` / `Alt+0` |
+| Layers / Tokens / Components panel; Design / Code / Comments panel | `Alt+1` / `Alt+2` / `Alt+3`; `Alt+8` / `Alt+9` / `Alt+0` |
 | Collapse the layer list; show / hide comments | `Alt+L`; `Shift+C` |
 | Pause / play animations; replay them | `Alt+P`; `Alt+Shift+P` |
 | Keyboard shortcuts | `Ctrl+Shift+?` or `Ctrl+/` |
@@ -324,7 +331,7 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 |---|---|
 | Select all / select others | `Ctrl+A` / `Ctrl+Shift+A` |
 | Next / previous sibling | `Tab` / `Shift+Tab` |
-| Select children (or edit text) / select parent | `Enter` / `Shift+Enter` or `\` |
+| Select children (or edit text or points) / select parent | `Enter` / `Shift+Enter` or `\` |
 | Add to selection / select inside frames / one level deeper | `Shift`+click / `Ctrl`+click / double-click |
 | Select an area, also inside frames | drag / `Ctrl`+drag on an empty spot |
 | Select a range in the layer list / add one layer | `Shift`+click / `Ctrl`+click |
@@ -365,6 +372,9 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 | Bring forward / send backward | `Ctrl+]` / `Ctrl+[` (or `Ctrl+Alt+↓` / `Ctrl+Alt+↑`) |
 | Bring to front / send to back | `]` / `[` (or `Ctrl+Shift+]` / `Ctrl+Shift+[`, `Ctrl+Alt+]` / `Ctrl+Alt+[`) |
 | Group / wrap in frame / ungroup | `Ctrl+G` / `Ctrl+Alt+G` or `Shift+F` / `Ctrl+Shift+G` or `Ctrl+Backspace` |
+| Create component / detach instance | `Ctrl+Alt+K` / `Ctrl+Alt+B` |
+| Union / subtract / intersect / exclude shapes | `Ctrl+Alt+U` / `Ctrl+Alt+S` / `Ctrl+Alt+I` / `Ctrl+Alt+X` |
+| Flatten into one vector | `Ctrl+E` |
 | Add flex layout (wraps when already flex) / remove it | `Shift+A` / `Alt+Shift+A` |
 | Align left / right / top / bottom | `Alt+A` / `Alt+D` / `Alt+W` / `Alt+S` |
 | Align horizontal / vertical centers | `Alt+H` / `Alt+V` |
@@ -383,6 +393,8 @@ OpenPaper uses Paper's shortcuts, plus Figma's where Paper has none. `Ctrl` is `
 |---|---|
 | Bold / italic / underline / strikethrough | `Ctrl+B` / `Ctrl+I` / `Ctrl+U` / `Ctrl+Shift+X` |
 | Align text left / center / right / justify | `Ctrl+Alt+L` / `Ctrl+Alt+T` / `Ctrl+Alt+R` / `Ctrl+Alt+J` |
+| Bulleted / numbered list, for a layer or the lines you're editing | `Ctrl+Shift+8` / `Ctrl+Shift+7` |
+| Start a list while typing; item one level deeper / back; new line in the same item | `- ` or `1. `; `Tab` / `Shift+Tab`; `Shift+Enter` |
 | Font size − / + | `Ctrl+Shift+,` / `Ctrl+Shift+.` |
 | Font weight − / + | `Ctrl+Alt+,` / `Ctrl+Alt+.` |
 | Line height − / + | `Alt+Shift+,` / `Alt+Shift+.` |

@@ -24,6 +24,11 @@ OpenPaper is not affiliated with or endorsed by Paper (Lost Coast Labs, Inc.).
 - `lottie-web` 5.13.0 — MIT, Copyright (c) 2015 Bodymovin — https://github.com/airbnb/lottie-web (plays Lottie layers in the editor and in headless renders)
 - `css-select` 7.0.0 and `css-what` 8.0.0 — BSD-2-Clause, Copyright (c) Felix Böhm — https://github.com/fb55/css-select (matches `<style>` rules when HTML is imported)
 
+## Combining shapes
+
+- `path-bool` 1.0.5 — MIT, Copyright (c) 2024 Adam Platkevič — https://github.com/r-flash/PathBool.js (union, subtract, intersect and exclude)
+- `gl-matrix` 3.4.4 — MIT, Copyright (c) 2015-2025 Brandon Jones, Colin MacKenzie IV — https://github.com/toji/gl-matrix (used by `path-bool`)
+
 ## Figma clipboard decoding
 
 - `kiwi-schema` 0.5.0 — MIT, by Evan Wallace — https://github.com/evanw/kiwi
