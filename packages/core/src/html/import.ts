@@ -32,6 +32,8 @@ import { cleanSvgMarkup } from './svg.ts';
  *  - <img> becomes a Rectangle with an image fill; <svg> an SVG node
  *  - <x-paper-clone node-id="…"> deep-copies an existing node
  *  - <x-shader type="MeshGradient" …params> creates a shader layer (OpenPaper extension)
+ *  - paper-node="Component" makes a frame a component; copied components and instances say what they came from, so
+ *    a paste into the same file gives an instance (OpenPaper extension)
  * OpenPaper extensions for motion:
  *  - <style> sheets are resolved into inline styles and their @keyframes become the file's
  *    keyframes (stylesheet.ts); `animation` styles are kept
@@ -61,6 +63,12 @@ export interface ImportedNode {
   children: ImportedNode[];
   /** A section of the canvas (`paper-node="Section"`); an ordinary frame when it lands inside a design. */
   isSection?: true;
+  /** A component (`paper-node="Component"`). */
+  isComponent?: true;
+  /** Copied from this component of a file, or from an instance of it. */
+  copyOf?: { component: string; file: string };
+  /** A layer that was changed in a copied instance: the layer of the component it is, and what is its own (InstanceLink.changed). */
+  follows?: { of: string; changed: string[] };
   /** Deep copy of an existing node (from <x-paper-clone>); `styles` are overrides. */
   cloneOf?: string;
   /** paper-gen:// URL requested for this node (image generation). */
@@ -559,7 +567,10 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
 
     const base = (component: ImportedComponent): ImportedNode => {
       const l = labelFor(tag, component);
+      const of = attr(el, 'paper-of');
+      const changed = attr(el, 'paper-changed')?.split(' ').filter(Boolean);
       return {
+        ...(of && changed?.length ? { follows: { of, changed } } : {}),
         component,
         label: layerName !== undefined ? layerName.slice(0, 200) : l.label,
         labelIsModified: layerName !== undefined || l.modified,
@@ -812,16 +823,20 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
     const hasChildNodes = el.children.some((c) => isText(c) || (isElement(c) && !SKIPPED_TAGS.has(c.name.toLowerCase())));
     const forced = attr(el, 'paper-node');
     const isSection = forced === 'Section';
-    const component: ImportedComponent = isSection || ((hasChildNodes || layerName !== undefined) && forced !== 'Rectangle') ? 'Frame' : 'Rectangle';
+    const component: ImportedComponent = isSection || forced === 'Component' || ((hasChildNodes || layerName !== undefined) && forced !== 'Rectangle') ? 'Frame' : 'Rectangle';
     const node = base(component);
     if (isSection) node.isSection = true;
+    const file = attr(el, 'paper-file');
+    const copied = attr(el, 'paper-component');
+    if (component === 'Frame' && copied && file) node.copyOf = { component: copied, file };
+    if (component === 'Frame' && forced === 'Component') node.isComponent = true;
     node.styles = own;
     const b = makeBuild(node, own, tag, el, parent, ctx.inherited);
     attach(b, parent);
     if (b.absolute) foldAbsoluteMargins(own);
     if (component !== 'Frame') return;
 
-    if (!isSection && canFlatten(el, own)) {
+    if (!isSection && forced !== 'Component' && !node.copyOf && canFlatten(el, own)) {
       const { text, pieces } = flattenText(el, nextCtx.whiteSpace);
       const flatCtx: Ctx = { inherited: nextInherited, whiteSpace: 'pre' };
       if (text) {
@@ -969,7 +984,7 @@ export function importHtml(html: string, opts: ImportOptions = {}): ImportResult
       n.children = toNodes(b.children, n.styles.display, false);
       const pos = positioned(n, parentDisplay);
       const flexParent = !!parentDisplay && /(flex|grid)/.test(parentDisplay);
-      if (isEmpty(n) && (isTop || pos || !flexParent)) continue;
+      if (isEmpty(n) && !n.isComponent && !n.copyOf && (isTop || pos || !flexParent)) continue;
       if (pos && invisible(n) && !n.children.length && !n.textValue) continue;
       out.push(n);
     }

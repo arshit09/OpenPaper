@@ -2,11 +2,12 @@ import { isCanvas, isFreeform } from '../model/layout.ts';
 import { pxValue, type StyleMap } from '../styles/css.ts';
 import { renameImportedAnimations, type ImportedNode } from '../html/import.ts';
 import { mergeKeyframes } from '../animation/keyframes.ts';
+import { assertOwnLayers, copyKeys, isPlacement } from '../model/components.ts';
 import { deleteSubtree, duplicateSubtree, OpError, patchStyles } from '../model/ops.ts';
 import type { Transaction } from '../model/transaction.ts';
 import { cloneRuns } from '../model/text-runs.ts';
 import type { KeyframesRecord, NodeRecord } from '../model/types.ts';
-import { subtreeOf } from '../model/tree.ts';
+import { ancestorsOf, subtreeOf } from '../model/tree.ts';
 
 /** Styles that make no sense on items placed directly on the canvas (Paper strips them). */
 const CANVAS_STRIP = [
@@ -52,7 +53,35 @@ export interface InsertResult {
   generations: Array<{ nodeId: string; url: string }>;
 }
 
+/** A copied component, or instance of one, pasted into the file it is from: another instance, with the same changes. */
+function createInstance(tx: Transaction, n: ImportedNode, component: NodeRecord, parentId: string): string {
+  const { rootId, idMap } = duplicateSubtree(tx, component.id, parentId, tx.getNode(parentId)!.children.length);
+  tx.updateNode(rootId, (r) => {
+    for (const k of Object.keys(r.styles)) if (isPlacement(k)) delete r.styles[k];
+    for (const [k, v] of Object.entries(n.styles)) if (isPlacement(k)) r.styles[k] = v;
+    r.isVisible = n.isVisible;
+    r.isLocked = n.isLocked;
+  });
+  const visit = (from: ImportedNode) => {
+    const copyId = from.follows && idMap[from.follows.of];
+    // Text stays text, and a frame a frame: what else says so is not from here.
+    if (copyId && tx.getNode(copyId)!.component === from.component) {
+      const changed = from.follows!.changed.filter((key) => key !== 'layoutGuides');
+      tx.updateNode(copyId, (r) => copyKeys(r, from as unknown as NodeRecord, changed));
+    }
+    from.children.forEach(visit);
+  };
+  visit(n);
+  return rootId;
+}
+
 function createRecord(tx: Transaction, n: ImportedNode, parentId: string, out: InsertResult): string {
+  const component = n.copyOf?.file === tx.fileId ? tx.getNode(n.copyOf.component) : undefined;
+  if (component?.isComponent) {
+    const id = createInstance(tx, n, component, parentId);
+    for (const rec of subtreeOf(tx, id)) out.createdIds.push(rec.id);
+    return id;
+  }
   if (n.cloneOf) {
     const parent = tx.getNode(parentId)!;
     const { rootId } = duplicateSubtree(tx, n.cloneOf, parentId, parent.children.length);
@@ -67,6 +96,7 @@ function createRecord(tx: Transaction, n: ImportedNode, parentId: string, out: I
       if (n.isLocked) r.isLocked = true;
     });
     for (const rec of subtreeOf(tx, rootId)) out.createdIds.push(rec.id);
+    if (n.children.length) assertOwnLayers(tx, tx.getNode(rootId));
     for (const child of n.children) createRecord(tx, child, rootId, out);
     return rootId;
   }
@@ -90,6 +120,10 @@ function createRecord(tx: Transaction, n: ImportedNode, parentId: string, out: I
   if (n.attrs) record.attrs = { ...n.attrs };
   if (n.props) record.props = structuredClone(n.props);
   if (n.isSection && isCanvas(tx.getNode(parentId))) record.isSection = true;
+  if (n.isComponent && ![tx.getNode(parentId)!, ...ancestorsOf(tx, parentId)].some((a) => a.isComponent)) {
+    record.isComponent = true;
+    record.labelIsModified = true;
+  }
   tx.putNode(record);
   tx.updateNode(parentId, (p) => {
     p.children.push(id);
@@ -133,6 +167,7 @@ export function insertImported(
     parent = tx.getNode(parent.id)!;
   } else {
     parent = target;
+    assertOwnLayers(tx, parent);
     insertIndex = parent.children.length;
   }
 

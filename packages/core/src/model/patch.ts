@@ -60,6 +60,21 @@ function applyKeyed<K extends KeyedPart>(doc: PaperDocument, change: KeyedChange
   return records;
 }
 
+/** One patch that does what `first` and then `then` do. */
+export function joinPatches(first: Patch, then: Patch): Patch {
+  const out: Patch = { ...first, ...then };
+  for (const part of KEYED_PARTS) {
+    const a = first[part];
+    const b = then[part];
+    if (!a || !b) continue;
+    const later = new Set(patchIds(then, part));
+    const upsert = [...(a.upsert as Array<{ id: string }>).filter((r) => !later.has(r.id)), ...b.upsert];
+    (out as Record<KeyedPart, unknown>)[part] = { upsert, remove: [...a.remove.filter((id) => !later.has(id)), ...b.remove] };
+  }
+  if (first.meta && then.meta) out.meta = { ...first.meta, ...then.meta };
+  return out;
+}
+
 /** Apply a patch, returning a new document (structural sharing for untouched records). */
 export function applyPatch(doc: PaperDocument, patch: Patch): PaperDocument {
   const next: PaperDocument = { ...doc };

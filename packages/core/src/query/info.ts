@@ -1,5 +1,6 @@
 import { readSvgPaint } from '../editing/svg-paint.ts';
 import { shaderDef } from '../shaders/registry.ts';
+import { componentOf, componentsOf, instanceAround, instancesOf } from '../model/components.ts';
 import { displayName, primaryImageUrl } from '../model/labels.ts';
 import type { DocReader } from '../model/transaction.ts';
 import { artboardFrameOf, canvasItems, childrenOf, descendantsBfs, isLocked, sectionsOf } from '../model/tree.ts';
@@ -150,6 +151,12 @@ export function basicInfo(reader: DocReader, opts: BasicInfoOptions) {
       ...(n.parentId !== root.id ? { sectionId: n.parentId } : {}),
     }));
   }
+  // OpenPaper extension: the file's components, on any page (create_instances places them).
+  const components = componentsOf(reader);
+  if (components.length) {
+    out.components = components.slice(0, LIMITS.artboards).map((n) => ({ id: n.id, name: displayName(n), ...sizeOf(n, opts.layout), instanceCount: instancesOf(reader, n.id).length }));
+    if (components.length > LIMITS.artboards) out.componentCount = components.length;
+  }
   if (artboards.length > LIMITS.artboards) {
     out.truncated = true;
     out.truncatedMessage = `Showing first ${LIMITS.artboards} of ${artboards.length} artboards`;
@@ -188,6 +195,7 @@ export function selectionInfo(reader: DocReader, ids: string[], layout: LayoutMa
         parentId: n.parentId,
         childCount: n.children.length,
         ...(n.isSection ? { isSection: true } : {}),
+        ...componentInfo(reader, n),
       };
     }),
     count: nodes.length,
@@ -197,6 +205,18 @@ export function selectionInfo(reader: DocReader, ids: string[], layout: LayoutMa
     out.truncatedMessage = `Showing first ${LIMITS.selection} of ${nodes.length} selected nodes`;
   }
   return out;
+}
+
+/** OpenPaper extension: whether a layer is a component, an instance of one, or part of an instance, and what was changed on it there. */
+function componentInfo(reader: DocReader, node: NodeRecord): Record<string, unknown> {
+  if (node.isComponent) return { isComponent: true };
+  const main = componentOf(reader, node);
+  const around = instanceAround(reader, node);
+  return {
+    ...(main ? { instanceOf: { componentId: main.id, name: displayName(main) } } : {}),
+    ...(around && around.id !== node.id ? { inInstance: around.id } : {}),
+    ...(node.instance?.changed ? { overrides: node.instance.changed } : {}),
+  };
 }
 
 export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap | null) {
@@ -223,6 +243,8 @@ export function nodeInfo(reader: DocReader, node: NodeRecord, layout: LayoutMap 
     textContent: node.component === 'Text' ? (node.textValue ?? '') : null,
   };
   if (node.isSection) out.isSection = true;
+  Object.assign(out, componentInfo(reader, node));
+  if (node.isComponent) out.instanceIds = instancesOf(reader, node.id).slice(0, LIMITS.children).map((n) => n.id);
   // OpenPaper extension: mixed styles inside the text (set them with set_text_content runs).
   if (node.component === 'Text' && node.textRuns?.length) out.textRuns = node.textRuns;
   if (childIds.length > LIMITS.children) {
@@ -264,7 +286,7 @@ export function childrenInfo(reader: DocReader, node: NodeRecord, layout: Layout
   const out: Record<string, unknown> = {
     children: kids.slice(0, LIMITS.children).map((c) => {
       const pos = positionOf(reader, c, layout);
-      return { id: c.id, name: displayName(c), component: c.component, childCount: c.children.length, ...(c.isSection ? { isSection: true } : {}), ...pos };
+      return { id: c.id, name: displayName(c), component: c.component, childCount: c.children.length, ...(c.isSection ? { isSection: true } : {}), ...componentInfo(reader, c), ...pos };
     }),
     count: kids.length,
   };
@@ -277,7 +299,7 @@ export function childrenInfo(reader: DocReader, node: NodeRecord, layout: Layout
 
 /**
  * Indented text summary of a subtree:
- *   `«indent»«component» "«name»" («id») «W»×«H»[ "«text»"][ [section]][ [hidden]]`
+ *   `«indent»«component» "«name»" («id») «W»×«H»[ "«text»"][ [section]][ [component]][ [instance of "«name»"]][ [hidden]]`
  */
 export function treeSummary(reader: DocReader, root: NodeRecord, depthInput: number | undefined, layout: LayoutMap | null) {
   const depth = Math.min(10, Math.max(1, depthInput ?? 3));
@@ -295,7 +317,9 @@ export function treeSummary(reader: DocReader, root: NodeRecord, depthInput: num
     const indent = '  '.repeat(level);
     const size = sizeOf(node, layout);
     const text = node.component === 'Text' && node.textValue ? ` "${node.textValue.slice(0, 60)}"` : '';
-    const hidden = `${node.isSection ? ' [section]' : ''}${node.isVisible ? '' : ' [hidden]'}`;
+    const main = componentOf(reader, node);
+    const kind = node.isSection ? ' [section]' : node.isComponent ? ' [component]' : main ? ` [instance of "${displayName(main)}"]` : '';
+    const hidden = `${kind}${node.isVisible ? '' : ' [hidden]'}`;
     lines.push(`${indent}${node.component} "${displayName(node)}" (${node.id}) ${fmt(size.width)}×${fmt(size.height)}${text}${hidden}`);
     const kids = childrenOf(reader, node);
     if (!kids.length) return;

@@ -1,5 +1,6 @@
 import { scopeSvgIds } from '../html/svg.ts';
 import { displayName } from '../model/labels.ts';
+import { componentOf } from '../model/components.ts';
 import { isFreeform } from '../model/layout.ts';
 import type { DocReader } from '../model/transaction.ts';
 import type { NodeRecord } from '../model/types.ts';
@@ -29,10 +30,12 @@ function shaderAttrs(props: ShaderProps | undefined, resolve: (u: string) => str
 /**
  * Clean, portable HTML for nodes (clipboard "copy", "Copy as HTML"). Re-importing
  * it with write_html / paste reproduces the layers; it also reads well in any chat.
+ * `fileId`: components and instances say which file they are from, so a paste into it gives instances.
  */
-export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl?: (url: string) => string } = {}): string {
+export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl?: (url: string) => string; fileId?: string } = {}): string {
   const resolve = opts.resolveUrl ?? ((u: string) => u);
-  const emit = (node: NodeRecord, top: boolean, indent: string): string => {
+  // `steps`: how many links it is from a layer of the copied instance around it to that layer in the component.
+  const emit = (node: NodeRecord, top: boolean, indent: string, steps = 0): string => {
     const styles = computedStyles(reader, node);
     if (top) {
       // Canvas position is not part of the copied design.
@@ -47,7 +50,24 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
     // Text renders pre-wrap: say so when the text needs it, so line breaks survive a paste.
     if (node.component === 'Text' && !styles.whiteSpace && /\n| {2}/.test(node.textValue ?? '')) styles.whiteSpace = 'pre-wrap';
     const css = styleMapToCss(styles);
-    const name = node.labelIsModified ? ` layer-name="${escAttr(node.label)}"` : '';
+    let link = '';
+    if (opts.fileId && !steps) {
+      const main = node.isComponent ? node : componentOf(reader, node);
+      if (main) {
+        for (let n: NodeRecord | undefined = node; n && n.id !== main.id; n = n.instance && reader.getNode(n.instance.of)) steps++;
+        link = ` paper-component="${main.id}" paper-file="${opts.fileId}"`;
+      }
+    }
+    if (steps) {
+      const changed = new Set<string>();
+      let of: NodeRecord | undefined = node;
+      for (let i = 0; i < steps && of; i++) {
+        of.instance?.changed?.forEach((key) => changed.add(key));
+        of = of.instance && reader.getNode(of.instance.of);
+      }
+      if (of && changed.size) link += ` paper-of="${of.id}" paper-changed="${escAttr([...changed].join(' '))}"`;
+    }
+    const name = (node.labelIsModified ? ` layer-name="${escAttr(node.label)}"` : '') + link;
     const style = css ? ` style="${escAttr(css)}"` : '';
     if (node.component === 'SVG') {
       const markup = scopeSvgIds(node.svg ?? '<svg xmlns="http://www.w3.org/2000/svg"></svg>', `_${node.id}_`);
@@ -72,9 +92,9 @@ export function nodesToHtml(reader: DocReader, ids: string[], opts: { resolveUrl
       return `${indent}<x-embed${name}${style}>${node.html}</x-embed>`;
     }
     const kids = node.children.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n);
-    const tag = node.component === 'Rectangle' ? ' paper-node="Rectangle"' : node.isSection ? ' paper-node="Section"' : '';
+    const tag = node.component === 'Rectangle' ? ' paper-node="Rectangle"' : node.isSection ? ' paper-node="Section"' : node.isComponent ? ' paper-node="Component"' : '';
     if (!kids.length) return `${indent}<div${name}${tag}${style}></div>`;
-    const inner = kids.map((k) => emit(k, false, indent + '  ')).join('\n');
+    const inner = kids.map((k) => emit(k, false, indent + '  ', steps)).join('\n');
     return `${indent}<div${name}${tag}${style}>\n${inner}\n${indent}</div>`;
   };
   const roots = ids.map((id) => reader.getNode(id)).filter((n): n is NodeRecord => !!n && n.component !== 'PageRoot');

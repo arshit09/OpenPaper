@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { cleanResourceName, History, OpError, renameFile, Transaction, type ChangeKind, type Patch, type PaperDocument } from '@openpaper/core';
+import { cleanResourceName, History, joinPatches, OpError, patchIds, renameFile, Transaction, type ChangeKind, type Patch, type PaperDocument } from '@openpaper/core';
 import type { FileStore } from './storage.ts';
 
 export interface ActorRef {
@@ -82,8 +82,18 @@ export class LiveDocument {
   private step(actor: ActorRef, kind: 'undo' | 'redo', step: { label: string; patch: Patch; doc: PaperDocument } | null): string | null {
     if (!step) return null;
     this.doc = step.doc;
+    let patch = step.patch;
+    // Undo leaves alone what someone else has edited since, so instances may have to catch up with their component.
+    const tx = new Transaction(step.doc);
+    tx.followChanges(patchIds(patch, 'nodes'));
+    if (tx.hasChanges) {
+      const caughtUp = tx.commit();
+      this.history.foldIn(step.doc, caughtUp.doc, caughtUp.patch);
+      this.doc = caughtUp.doc;
+      patch = joinPatches(patch, caughtUp.patch);
+    }
     this.version++;
-    this.emit({ fileId: this.doc.id, version: this.version, patch: step.patch, actor, label: `${kind === 'undo' ? 'Undo' : 'Redo'} ${step.label}`, kind });
+    this.emit({ fileId: this.doc.id, version: this.version, patch, actor, label: `${kind === 'undo' ? 'Undo' : 'Redo'} ${step.label}`, kind });
     this.scheduleSave();
     return step.label;
   }

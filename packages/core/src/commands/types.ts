@@ -64,14 +64,24 @@ export type EditorCommand =
   | { type: 'setFlags'; nodeIds: string[]; isVisible?: boolean; isLocked?: boolean }
   /** Video and Lottie layers: loop (false plays once) and speed (1 = normal). */
   | { type: 'setPlayback'; nodeIds: string[]; loop?: boolean; speed?: number }
-  /** Wrap layers in a new frame. styles are applied to the frame; ordered keeps nodeIds order inside it (else layer order). */
-  | { type: 'group'; nodeIds: string[]; label?: string; styles?: StyleInput; ordered?: boolean }
+  /** Wrap layers in a new frame. styles are applied to the frame; ordered keeps nodeIds order inside it (else layer order); boxes: as in `combine`. */
+  | { type: 'group'; nodeIds: string[]; label?: string; styles?: StyleInput; ordered?: boolean; boxes?: Record<string, Bounds> }
   | { type: 'ungroup'; nodeIds: string[] }
   /**
    * Add a section to a page (or in another section) with the layers in it that stand there. rect: where, in the
    * parent's coordinates (default: around the layers). boxes: as in `combine`.
    */
   | { type: 'section'; parentId: string; nodeIds: string[]; rect?: Bounds; label?: string; boxes?: Record<string, Bounds> }
+  /** Make a component of layers that share a parent. boxes: as in `combine`. */
+  | { type: 'createComponent'; nodeIds: string[]; name?: string; boxes?: Record<string, Bounds> }
+  /** Place an instance of a component. at: in the parent's coordinates (default: a free spot, or the frame's middle). */
+  | { type: 'insertInstance'; componentId: string; parentId: string; index?: number; at?: { x: number; y: number } }
+  /** Instances, or layers in one: follow the component again in everything. */
+  | { type: 'resetInstances'; nodeIds: string[] }
+  /** Turn instances into ordinary layers, and components back into ordinary frames. */
+  | { type: 'detach'; nodeIds: string[] }
+  /** Make instances ones of another component. */
+  | { type: 'swapInstances'; nodeIds: string[]; componentId: string }
   | { type: 'createPage'; name?: string }
   | { type: 'updatePage'; pageId: string; name?: string; icon?: string | null; canvasColor?: string | null; guides?: RulerGuides | null }
   /** A page with everything on it, or a divider. */
@@ -98,6 +108,8 @@ export interface CommandResults {
   group: { ids: string[] };
   ungroup: { ids: string[] };
   section: { ids: string[] };
+  createComponent: { ids: string[] };
+  insertInstance: { ids: string[] };
   createPage: { pageId: string };
   duplicatePage: { pageId: string };
   createComment: { threadId: string };

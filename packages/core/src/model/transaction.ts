@@ -9,6 +9,7 @@ import type {
   PaperDocument,
   TokenRecord,
 } from './types.ts';
+import { syncComponents } from './components.ts';
 import { formatNodeId, formatPageId } from './ids.ts';
 import { cloneRuns } from './text-runs.ts';
 import { applyPatch, KEYED_PARTS, WHOLE_PARTS, type KeyedChange, type KeyedPart, type KeyedRecords, type Patch, type WholePart, type WholeValues } from './patch.ts';
@@ -74,6 +75,8 @@ export class Transaction implements DocReader {
   private readonly touched: Touched = { nodes: new Map(), pages: new Map(), comments: new Map() };
   private readonly whole: Partial<WholeValues> = {};
   private nameValue: string | undefined;
+  /** Set when the content comes from elsewhere: what differs is no edit. */
+  private replaced = false;
   private readonly counters: DocCounters;
 
   constructor(private readonly base: PaperDocument) {
@@ -102,6 +105,10 @@ export class Transaction implements DocReader {
   // ---- reads -------------------------------------------------------------
   getNode(id: string): NodeRecord | undefined {
     return this.get('nodes', id);
+  }
+  /** A node as it was before this transaction. */
+  baseNode(id: string): NodeRecord | undefined {
+    return this.base.nodes[id];
   }
   getPage(id: string): PageRecord | undefined {
     return this.get('pages', id);
@@ -194,6 +201,7 @@ export class Transaction implements DocReader {
    * Comment threads are replaced too when `comments` is set; comment authors are only ever added.
    */
   replaceWith(target: PaperDocument, opts: { comments: boolean }): void {
+    this.replaced = true;
     for (const part of KEYED_PARTS) {
       if (part === 'comments' && !opts.comments) continue;
       const current = this.base[part] as Record<string, object>;
@@ -222,8 +230,15 @@ export class Transaction implements DocReader {
     );
   }
 
-  /** Build forward + inverse patches and the resulting document. */
+  /** Bring instances in line after changes made outside a transaction (undo, say): what differs is no edit. */
+  followChanges(touched: readonly string[]): void {
+    this.replaced = true;
+    syncComponents(this, touched, { detect: false });
+  }
+
+  /** Build forward + inverse patches and the resulting document, instances of components brought in line first. */
   commit(): { doc: PaperDocument; patch: Patch; inverse: Patch } {
+    syncComponents(this, [...this.touched.nodes.keys()], { detect: !this.replaced });
     const base = this.base;
     const now = new Date().toISOString();
     const patch: Patch = { meta: { updatedAt: now } };

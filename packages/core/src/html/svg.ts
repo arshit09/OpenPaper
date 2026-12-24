@@ -121,7 +121,7 @@ export function cleanSvgMarkup(markup: string, keyframes?: KeyframesRecord[]): s
   if (!root) return '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
   inlineSvgStyles(root, keyframes);
   root.attribs.xmlns ??= 'http://www.w3.org/2000/svg';
-  delete root.attribs['layer-name'];
+  for (const name of ['layer-name', 'paper-of', 'paper-changed']) delete root.attribs[name];
   const vbKey = Object.keys(root.attribs).find((k) => k.toLowerCase() === 'viewbox');
   const vb = vbKey ? root.attribs[vbKey]!.trim().split(/[\s,]+/).map(Number) : null;
   const w = num(root.attribs.width);

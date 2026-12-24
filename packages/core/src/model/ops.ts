@@ -1,6 +1,8 @@
 import { normalizeStyleValue, type StyleMap } from '../styles/css.ts';
 import { isAncestorOf, subtreeOf } from './tree.ts';
 import { isCanvas } from './layout.ts';
+import { OpError } from './errors.ts';
+import { assertNoNesting, assertOwnLayers, linkForCopy } from './components.ts';
 import type { Transaction } from './transaction.ts';
 import { shaderDef } from '../shaders/registry.ts';
 import { applyShaderPropsPatch } from '../shaders/props.ts';
@@ -8,13 +10,7 @@ import type { ShaderProps } from '../shaders/registry.ts';
 import { cloneRuns } from './text-runs.ts';
 import type { ComponentType, NodeRecord } from './types.ts';
 
-/** Thrown for user-facing validation failures (become MCP error results). */
-export class OpError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'OpError';
-  }
-}
+export { OpError };
 
 export const CONTAINER_COMPONENTS: ReadonlySet<ComponentType> = new Set(['PageRoot', 'Frame']);
 
@@ -74,6 +70,7 @@ export function createSubtree(tx: Transaction, parentId: string, input: NewNode,
   if (!canHaveChildren(parent)) {
     throw new OpError(`Node "${parentId}" is a ${parent.component} and cannot have children.`);
   }
+  assertOwnLayers(tx, parent);
   const root = buildRecords(tx, input, parentId);
   tx.updateNode(parentId, (p) => {
     p.children.splice(clampIndex(index, p.children.length), 0, root.id);
@@ -126,6 +123,7 @@ export function deleteSubtree(tx: Transaction, id: string): string[] {
   const node = tx.getNode(id);
   if (!node) throw new OpError(`Node not found: "${id}"`);
   if (node.component === 'PageRoot') throw new OpError('Page roots cannot be deleted.');
+  if (node.parentId) assertOwnLayers(tx, tx.getNode(node.parentId));
   const removed = subtreeOf(tx, id).map((n) => n.id);
   if (node.parentId) {
     tx.updateNode(node.parentId, (p) => {
@@ -149,6 +147,9 @@ export function moveNode(tx: Transaction, id: string, newParentId: string, index
   if (newParentId === id || isAncestorOf(tx, id, newParentId)) {
     throw new OpError(`Cannot move "${id}" into itself or one of its descendants.`);
   }
+  assertOwnLayers(tx, parent);
+  if (node.parentId) assertOwnLayers(tx, tx.getNode(node.parentId));
+  assertNoNesting(tx, id, parent);
   const oldParentId = node.parentId;
   if (oldParentId) {
     tx.updateNode(oldParentId, (p) => {
@@ -165,7 +166,10 @@ export function moveNode(tx: Transaction, id: string, newParentId: string, index
   });
 }
 
-/** Deep-clone a node under `newParentId` (default: same parent, right after the source). */
+/**
+ * Deep-clone a node under `newParentId` (default: same parent, right after the source). A copy of a component is
+ * an instance of it; a copy of an instance is another one, with the same changes.
+ */
 export function duplicateSubtree(
   tx: Transaction,
   id: string,
@@ -184,9 +188,11 @@ export function duplicateSubtree(
   if (isAncestorOf(tx, id, parentId) || parentId === id) {
     throw new OpError(`Cannot duplicate "${id}" into itself or one of its descendants.`);
   }
+  assertOwnLayers(tx, parent);
   const idMap: Record<string, string> = {};
-  const cloneRec = (srcId: string, newParent: string): string => {
+  const cloneRec = (srcId: string, newParent: string, inComponent: boolean): string => {
     const src = tx.getNode(srcId)!;
+    const linked = inComponent || !!src.isComponent;
     const newId = tx.nextNodeId();
     idMap[srcId] = newId;
     const copy: NodeRecord = {
@@ -201,14 +207,17 @@ export function duplicateSubtree(
       ...(src.layoutGuides ? { layoutGuides: structuredClone(src.layoutGuides) } : {}),
     };
     if (copy.isSection && !isCanvas(tx.getNode(newParent))) delete copy.isSection;
+    const link = linkForCopy(src, linked);
+    if (link) copy.instance = link;
+    delete copy.isComponent;
     delete copy.imageGeneration;
     if (src.imageGeneration?.status === 'ready') copy.imageGeneration = { ...src.imageGeneration };
     tx.putNode(copy);
-    copy.children = src.children.filter((c) => tx.getNode(c)).map((c) => cloneRec(c, newId));
+    copy.children = src.children.filter((c) => tx.getNode(c)).map((c) => cloneRec(c, newId, linked));
     tx.putNode(copy);
     return newId;
   };
-  const rootId = cloneRec(id, parentId);
+  const rootId = cloneRec(id, parentId, false);
   const insertAt = index ?? (parentId === source.parentId ? parent.children.indexOf(id) + 1 : undefined);
   tx.updateNode(parentId, (p) => {
     p.children.splice(clampIndex(insertAt, p.children.length), 0, rootId);

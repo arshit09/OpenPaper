@@ -1,3 +1,4 @@
+import { createComponent, detach, insertInstance, resetInstance, swapInstance } from '../editing/components.ts';
 import { insertHtml, type HtmlSource } from '../editing/html.ts';
 import { deleteLayers, duplicateLayer, groupLayers, maskLayers, moveLayer, renameLayer, setLayerFlags, setLayoutGuides, setPlayback, setText, ungroupLayers } from '../editing/layers.ts';
 import { scaleLayer } from '../editing/scale.ts';
@@ -230,7 +231,7 @@ const COMMANDS: Specs = {
   },
   group: {
     label: 'Group',
-    run: (tx, cmd) => ({ ids: [groupLayers(tx, cmd.nodeIds, { label: cmd.label, styles: cmd.styles, ordered: cmd.ordered })] }),
+    run: (tx, cmd) => ({ ids: [groupLayers(tx, cmd.nodeIds, { label: cmd.label, styles: cmd.styles, ordered: cmd.ordered, boxes: cmd.boxes })] }),
   },
   ungroup: {
     label: 'Ungroup',
@@ -241,6 +242,37 @@ const COMMANDS: Specs = {
     run: (tx, cmd, ctx) => ({
       ids: [createSection(tx, cmd.parentId, { nodeIds: cmd.nodeIds, rect: cmd.rect, label: cmd.label, boxes: cmd.boxes, placer: canvasPlacer(tx, cmd.parentId, ctx) })],
     }),
+  },
+  createComponent: {
+    label: 'Create component',
+    run: (tx, cmd) => ({ ids: [createComponent(tx, cmd.nodeIds, { name: cmd.name, boxes: cmd.boxes })] }),
+  },
+  insertInstance: {
+    label: 'Insert instance',
+    run: (tx, cmd, ctx) => ({
+      ids: [insertInstance(tx, cmd.componentId, { parentId: cmd.parentId, index: cmd.index, at: cmd.at, placer: canvasPlacer(tx, cmd.parentId, ctx) }).rootId],
+    }),
+  },
+  resetInstances: {
+    label: 'Reset instance',
+    run(tx, cmd) {
+      for (const id of cmd.nodeIds) resetInstance(tx, id);
+      return {};
+    },
+  },
+  detach: {
+    label: 'Detach',
+    run(tx, cmd) {
+      for (const id of cmd.nodeIds) detach(tx, id);
+      return {};
+    },
+  },
+  swapInstances: {
+    label: 'Swap instance',
+    run(tx, cmd) {
+      for (const id of cmd.nodeIds) swapInstance(tx, id, cmd.componentId);
+      return {};
+    },
   },
   createPage: {
     label: 'Add page',

@@ -1,5 +1,6 @@
 import { FREEFORM_DISPLAY, isCanvas, isFreeform, laysOutChildren, positionedRect } from '../model/layout.ts';
 import { canHaveChildren, createSubtree, deleteSubtree, duplicateSubtree, moveNode, OpError, patchStyles } from '../model/ops.ts';
+import { isInInstance } from '../model/components.ts';
 import { applyTextRuns } from '../model/text-runs.ts';
 import { isAncestorOf } from '../model/tree.ts';
 import type { Transaction } from '../model/transaction.ts';
@@ -10,6 +11,7 @@ import { boxOf, type Placer } from './placement.ts';
 import { growSection } from './sections.ts';
 import { pxValue } from '../styles/css.ts';
 import { applyStyles, type StyleInput } from './styles.ts';
+import type { Bounds } from '../vector/path.ts';
 
 /**
  * The edits people and agents make to layers. Editor commands and MCP tools both call these, so a change made
@@ -62,10 +64,18 @@ export function setLayerFlags(tx: Transaction, id: string, flags: { isVisible?: 
   });
 }
 
-/** Delete layers with everything inside them. Ids already gone (inside an earlier one) are skipped. */
+/**
+ * Delete layers with everything inside them. Ids already gone (inside an earlier one) are skipped. A layer of an
+ * instance is hidden instead, since its component decides which layers there are.
+ */
 export function deleteLayers(tx: Transaction, ids: readonly string[]): void {
   for (const id of ids) if (tx.getNode(id)?.component === 'PageRoot') throw new OpError('Cannot delete a page root node');
-  for (const id of ids) if (tx.getNode(id)) deleteSubtree(tx, id);
+  for (const id of ids) {
+    const node = tx.getNode(id);
+    if (!node) continue;
+    if (isInInstance(tx, node)) setLayerFlags(tx, id, { isVisible: false });
+    else deleteSubtree(tx, id);
+  }
 }
 
 /** Video and Lottie layers: loop (false plays once) and speed (1 = normal, 0.1–16). Other layers are left alone. */
@@ -221,9 +231,9 @@ export function duplicateLayer(tx: Transaction, id: string, opts: DuplicateOptio
  * Wrap layers that share a parent in a new frame. Positioned layers keep their place inside a freeform frame
  * sized to them; flow layers get a flex frame that lays them out the way their parent did. `styles` go on the
  * frame; a frame that lays out its children takes them out of absolute positioning. `ordered` keeps the ids'
- * order inside the frame (else layer order).
+ * order inside the frame (else layer order). `boxes`: the measured ones, for sizes the styles leave open.
  */
-export function groupLayers(tx: Transaction, ids: readonly string[], opts: { label?: string; styles?: StyleInput; ordered?: boolean } = {}): string {
+export function groupLayers(tx: Transaction, ids: readonly string[], opts: { label?: string; styles?: StyleInput; ordered?: boolean; boxes?: Record<string, Bounds> } = {}): string {
   const nodes = ids.map((id) => tx.getNode(id)).filter((n): n is NodeRecord => !!n);
   if (!nodes.length) throw new OpError('Nothing to group');
   const parentId = nodes[0]!.parentId!;
@@ -236,7 +246,11 @@ export function groupLayers(tx: Transaction, ids: readonly string[], opts: { lab
   // Absolutely positioned layers in a flow frame are wrapped like freeform ones, in place.
   const absolute = !isFreeform(parent) && nodes.every((n) => n.styles.position === 'absolute');
   const freeform = isFreeform(parent) || absolute;
-  const rects = order.map(positionedRect);
+  const rects = order.map((n) => {
+    const r = positionedRect(n);
+    const known = opts.boxes?.[n.id];
+    return known ? { ...r, width: r.width || known.width, height: r.height || known.height } : r;
+  });
   const minX = Math.min(...rects.map((r) => r.left));
   const minY = Math.min(...rects.map((r) => r.top));
   const maxX = Math.max(...rects.map((r) => r.left + r.width));

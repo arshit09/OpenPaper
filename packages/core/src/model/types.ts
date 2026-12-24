@@ -59,6 +59,17 @@ export interface NodeRecord {
   layoutGuides?: LayoutGuide[];
   /** A section: an area of the canvas that holds artboards. Only on the page itself or in another section. */
   isSection?: true;
+  /** Frames: a component, which other places can have instances of (see components.ts). */
+  isComponent?: true;
+  /** A layer of an instance: the layer it follows, and what is its own. */
+  instance?: InstanceLink;
+}
+
+export interface InstanceLink {
+  /** Id of the layer it was copied from: the component itself, or a layer in it. */
+  of: string;
+  /** What was edited here and no longer follows: `styles.<property>`, `text`, `label`, `visible`, …; sorted. */
+  changed?: string[];
 }
 
 /** A layout guide on a frame: columns or rows that share its width or height equally, or a square grid. Sizes in px. */

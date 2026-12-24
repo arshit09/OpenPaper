@@ -78,6 +78,8 @@ const NODE_KEYS = [
   'id',
   'component',
   'isSection',
+  'isComponent',
+  'instance',
   'label',
   'labelIsModified',
   'parentId',
